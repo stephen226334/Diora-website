@@ -1,0 +1,113 @@
+# ==========================================
+# DIORA — Git Ignore Configuration
+# ==========================================
+
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+.pnp
+.pnp.*
+
+# Environment variables & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Build & bundler outputs
+dist/
+dist-ssr/
+build/
+client/dist/
+client/build/
+.vite/
+.cache/
+*.tsbuildinfo
+
+# Uploaded runtime media (preserve empty folder structure via .gitkeep)
+server/uploads/*
+!server/uploads/.gitkeep
+!server/uploads/products/
+server/uploads/products/*
+!server/uploads/products/.gitkeep
+!server/uploads/custom-orders/
+server/uploads/custom-orders/*
+!server/uploads/custom-orders/.gitkeep
+
+# Launcher logs & runtime process state
+logs/*
+!logs/.gitkeep
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+*.pid
+*.seed
+
+# Testing, coverage & Playwright artifacts
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Editor & IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*~
+
+# Operating system files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Build files
+dist/
+build/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Runtime uploads (preserve folder placeholders)
+server/uploads/*
+!server/uploads/**/.gitkeep
+
+# OS and editor
+.vscode/
+.idea/
+

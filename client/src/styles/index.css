@@ -1,0 +1,76 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #FFFDF9;
+    color: #29251F;
+  }
+
+  h1, h2, h3, h4, .font-editorial {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+  }
+}
+
+@layer components {
+  .diora-container {
+    @apply max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 bg-ink text-warmwhite px-7 py-3.5 text-xs font-medium uppercase tracking-luxury transition-all duration-300 hover:bg-gold hover:text-warmwhite disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 border border-ink text-ink bg-transparent px-7 py-3.5 text-xs font-medium uppercase tracking-luxury transition-all duration-300 hover:bg-ink hover:text-warmwhite disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2 bg-gold text-warmwhite px-7 py-3.5 text-xs font-medium uppercase tracking-luxury transition-all duration-300 hover:bg-gold-dark disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 text-ink px-4 py-2 text-xs font-medium uppercase tracking-luxury transition-colors hover:text-gold;
+  }
+
+  .diora-input {
+    @apply w-full bg-warmwhite border border-beige px-4 py-3 text-sm text-ink placeholder:text-muted/70 focus:outline-none focus:border-gold transition-colors;
+  }
+
+  .diora-label {
+    @apply block text-[11px] font-medium uppercase tracking-luxury text-muted mb-2;
+  }
+
+  .diora-card {
+    @apply bg-warmwhite border border-beige/90 shadow-card;
+  }
+
+  .section-eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-editorial text-gold;
+  }
+
+  .section-heading {
+    @apply font-serif text-3xl sm:text-4xl lg:text-[42px] font-normal text-ink leading-[1.12];
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F7F2E9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D8C3A5;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B89A65;
+}
