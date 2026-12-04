@@ -1,5 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-const SERVER_ORIGIN = API_BASE.replace(/\/api\/?$/, '');
+import { SERVER_ORIGIN } from '../services/api';
 
 export const formatINR = (amount = 0) =>
   new Intl.NumberFormat('en-IN', {
@@ -26,7 +25,7 @@ export const resolveImageUrl = (url = '') => {
     return url;
   }
   if (url.startsWith('/uploads/')) {
-    return `${SERVER_ORIGIN}${url}`;
+    return SERVER_ORIGIN ? `${SERVER_ORIGIN}${url}` : url;
   }
   return url;
 };
@@ -44,5 +43,13 @@ export const getAvailabilityMeta = (availability, stock) => {
   return { label: 'In Stock', tone: 'forest', canPurchase: true };
 };
 
-export const getErrorMessage = (err, fallback = 'Something went wrong. Please try again.') =>
-  err?.response?.data?.message || err?.message || fallback;
+export const getErrorMessage = (err, fallback = 'Something went wrong. Please try again.') => {
+  if (err?.response?.data?.message) return err.response.data.message;
+  if (err?.code === 'ECONNABORTED') {
+    return 'Request timed out while contacting the server. Please try again.';
+  }
+  if (!err?.response && (err?.code === 'ERR_NETWORK' || err?.message === 'Network Error')) {
+    return 'Unable to connect to the DIORA server. Please check your internet connection or try again shortly.';
+  }
+  return err?.message || fallback;
+};

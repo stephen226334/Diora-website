@@ -17,9 +17,11 @@ export function AuthProvider({ children }) {
     try {
       const { data } = await api.get('/auth/me');
       setUser(data.user);
-    } catch {
-      localStorage.removeItem('diora_token');
-      setUser(null);
+    } catch (err) {
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        localStorage.removeItem('diora_token');
+        setUser(null);
+      }
     } finally {
       setLoading(false);
     }

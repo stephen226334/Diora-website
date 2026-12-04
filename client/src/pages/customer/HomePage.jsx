@@ -78,37 +78,38 @@ const GALLERY_PHOTOS = [
 
 export default function HomePage() {
   useDocumentTitle('Handcrafted Luxury Jewellery & Bespoke Atelier');
-  const { categories } = useStore();
+  const { categories, refreshStore } = useStore();
   const { toast } = useToast();
 
   const [bestSellers, setBestSellers] = useState([]);
   const [newArrivals, setNewArrivals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [submittingNews, setSubmittingNews] = useState(false);
 
+  const loadHomepageProducts = async () => {
+    try {
+      setLoading(true);
+      setLoadError('');
+      const [bestRes, newRes] = await Promise.all([
+        api.get('/products', { params: { bestSeller: 'true', limit: 8, sort: 'popular' } }),
+        api.get('/products', { params: { newArrival: 'true', limit: 4, sort: 'newest' } }),
+      ]);
+      setBestSellers(bestRes.data?.products || []);
+      setNewArrivals(newRes.data?.products || []);
+    } catch (err) {
+      const msg = getErrorMessage(err, 'Unable to load featured pieces right now.');
+      setLoadError(msg);
+      console.error('Homepage load failed:', msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        setLoading(true);
-        const [bestRes, newRes] = await Promise.all([
-          api.get('/products', { params: { bestSeller: 'true', limit: 8, sort: 'popular' } }),
-          api.get('/products', { params: { newArrival: 'true', limit: 4, sort: 'newest' } }),
-        ]);
-        if (active) {
-          setBestSellers(bestRes.data?.products || []);
-          setNewArrivals(newRes.data?.products || []);
-        }
-      } catch (err) {
-        console.error('Homepage load failed:', err.message);
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
+    loadHomepageProducts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleNewsletter = async (e) => {
@@ -339,11 +340,27 @@ export default function HomePage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-7">
-          {loading
-            ? Array.from({ length: 8 }).map((_, i) => <ProductCardSkeleton key={i} />)
-            : bestSellers.map((product) => <ProductCard key={product._id} product={product} />)}
-        </div>
+        {loadError && !loading ? (
+          <div className="bg-cream/60 border border-beige p-8 text-center space-y-3">
+            <p className="text-sm text-ink">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                refreshStore();
+                loadHomepageProducts();
+              }}
+              className="btn-secondary py-2 px-5 text-xs"
+            >
+              Retry Loading Collection
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-7">
+            {loading
+              ? Array.from({ length: 8 }).map((_, i) => <ProductCardSkeleton key={i} />)
+              : bestSellers.map((product) => <ProductCard key={product._id} product={product} />)}
+          </div>
+        )}
       </section>
 
       {/* 6. BESPOKE CUSTOM DESIGNS PROMOTIONAL SECTION */}

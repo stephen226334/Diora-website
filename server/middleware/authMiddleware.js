@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
+import { getJwtSecret } from '../config/env.js';
 
 const extractToken = (req) => {
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
@@ -14,7 +15,7 @@ const extractToken = (req) => {
 };
 
 export const signToken = (userId, role) =>
-  jwt.sign({ id: userId, role }, process.env.JWT_SECRET, {
+  jwt.sign({ id: userId, role }, getJwtSecret(), {
     expiresIn: process.env.JWT_EXPIRE || '7d',
   });
 
@@ -24,9 +25,10 @@ export const protect = asyncHandler(async (req, res, next) => {
     throw new AppError('Authentication required. Please sign in to continue.', 401);
   }
 
+  const secret = getJwtSecret();
   let decoded;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
+    decoded = jwt.verify(token, secret);
   } catch {
     throw new AppError('Your session has expired or is invalid. Please sign in again.', 401);
   }
@@ -48,7 +50,7 @@ export const optionalAuth = asyncHandler(async (req, res, next) => {
   if (!token) return next();
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, getJwtSecret());
     const user = await User.findById(decoded.id);
     if (user && user.isActive) {
       req.user = user;

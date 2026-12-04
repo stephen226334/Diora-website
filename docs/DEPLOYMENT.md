@@ -105,35 +105,51 @@ docker compose up --build -d server client
 
 ---
 
-## 4. Cloud Production Deployment
+## 4. Cloud Production Deployment (Vercel + MongoDB Atlas)
 
 ### 4.1 Database (MongoDB Atlas)
 
 1. Create a MongoDB Atlas cluster in the Mumbai (`ap-south-1`) region for low latency in India.
 2. Create a dedicated database user with `readWrite` privileges on the `diora` database.
-3. Configure Network Access IP allowlists for your backend hosting provider (or VPC peering).
-4. Copy the `mongodb+srv://...` connection string into `MONGODB_URI`.
+3. Configure **Network Access** in Atlas to allow Vercel serverless egress (`0.0.0.0/0`, protected by strong database credentials & TLS).
+4. Copy the `mongodb+srv://...` connection string into `MONGODB_URI` (include `/diora` before the `?` query string).
 
-### 4.2 Backend API (Render / Railway / AWS EC2 / DigitalOcean)
+### 4.2 Backend Project on Vercel (`server/`)
+
+The backend includes a serverless entry point ([server/api/index.js](../server/api/index.js)) and routing configuration ([server/vercel.json](../server/vercel.json)) with cached MongoDB connections and memory-based Multer uploads for read-only serverless filesystems.
 
 - **Root Directory:** `server`
-- **Build Command:** `npm ci --omit=dev`
-- **Start Command:** `npm start` (`node server.js`)
-- **Health Check Path:** `/api/health`
-- **Important Production Notes:**
-  - Set `NODE_ENV=production` so `diora_token` cookies use `secure: true` and `sameSite: 'none'`.
-  - Set `CLIENT_URL` to your exact HTTPS frontend origin (no trailing slash) so CORS allows credentialed requests.
-  - Configure **Cloudinary** (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) whenever deploying to ephemeral container platforms so uploaded product and custom-design images persist across restarts.
-  - Configure `EMAIL_USER`, `EMAIL_PASS`, and `EMAIL_FROM` for live transactional emails.
-  - Run `npm run seed:admin` once via a one-off job or shell to create the initial admin user, then rotate or remove `ADMIN_PASSWORD` from long-lived env vars if desired.
+- **Framework Preset:** `Other` (or `Express`)
+- **Build Command:** *(leave empty)*
+- **Output Directory:** *(leave empty)*
+- **Install Command:** `npm install`
+- **Environment Variables:**
+  - `NODE_ENV=production`
+  - `MONGODB_URI=mongodb+srv://<user>:<pass>@<cluster>.mongodb.net/diora?retryWrites=true&w=majority`
+  - `JWT_SECRET=<64-char-random-hex-secret>`
+  - `JWT_EXPIRE=7d`
+  - `CLIENT_URL=https://<your-frontend>.vercel.app` *(comma-separated for multiple domains; no trailing slash)*
+  - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` *(required for direct image uploads on serverless)*
+  - Optional SMTP: `EMAIL_SERVICE`, `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM`
+- **Verify:** Visit `https://<your-backend>.vercel.app/api/health` and confirm HTTP `200` with `"connected": true`.
 
-### 4.3 Frontend Storefront (Vercel / Netlify / Cloudflare Pages / Nginx)
+### 4.3 Frontend Project on Vercel (`client/`)
+
+The frontend includes SPA rewrite configuration ([client/vercel.json](../client/vercel.json)) so browser refreshes on deep routes (`/shop`, `/product/:id`, `/account`, `/admin`) resolve cleanly to `/index.html`.
 
 - **Root Directory:** `client`
+- **Framework Preset:** `Vite`
 - **Build Command:** `npm run build`
-- **Publish Directory:** `dist`
-- **Environment Variable:** `VITE_API_URL=https://api.yourdomain.com/api`
-- **SPA Fallback Routing:** Ensure all non-file paths rewrite to `/index.html` (already configured in `client/nginx.conf` for Nginx; add a rewrite rule on static hosts so deep links like `/shop`, `/product/:id`, and `/admin/login` load properly).
+- **Output Directory:** `dist`
+- **Environment Variables:**
+  - `VITE_API_URL=https://<your-backend>.vercel.app` *(the API client normalizes trailing slashes and appends `/api` automatically)*
+- **Important:** After setting or changing `VITE_API_URL` in Vercel, trigger a **Redeploy** so Vite bakes the production URL into the compiled bundle.
+
+### 4.4 Alternative Non-Serverless Backend Hosts (Render / Railway / VPS)
+
+- **Root Directory:** `server`, **Build:** `npm ci --omit=dev`, **Start:** `npm start` (`node server.js`), **Health Check:** `/api/health`.
+- Configure the same environment variables (`NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET`, `CLIENT_URL`, Cloudinary, optional SMTP).
+- Run `npm run seed` (demo catalogue + admin) or `npm run seed:admin` (admin only) once against your production `MONGODB_URI` to provision the database.
 
 ---
 

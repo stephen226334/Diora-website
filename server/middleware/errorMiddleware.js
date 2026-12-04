@@ -1,4 +1,5 @@
 import AppError from '../utils/AppError.js';
+import { isProductionEnv } from '../config/env.js';
 
 export const notFound = (req, res, next) => {
   next(new AppError(`Route not found: ${req.method} ${req.originalUrl}`, 404));
@@ -8,6 +9,7 @@ export const errorHandler = (err, req, res, next) => {
   let statusCode = err.statusCode || 500;
   let message = err.message || 'Internal server error';
   let details = err.details || null;
+  let isOperational = Boolean(err.isOperational);
 
   // Mongoose invalid ObjectId
   if (err.name === 'CastError') {
@@ -29,6 +31,19 @@ export const errorHandler = (err, req, res, next) => {
     message = details[0] || 'Validation failed';
   }
 
+  // MongoDB network / connection errors (never expose Atlas URIs or hostnames)
+  if (
+    err.name === 'MongooseServerSelectionError' ||
+    err.name === 'MongoServerSelectionError' ||
+    err.name === 'MongoNetworkError' ||
+    err.name === 'MongoTimeoutError'
+  ) {
+    statusCode = 503;
+    message = 'Database service is temporarily unavailable. Please try again shortly.';
+    details = null;
+    isOperational = true;
+  }
+
   // Multer file upload error
   if (err.name === 'MulterError') {
     statusCode = 400;
@@ -42,13 +57,19 @@ export const errorHandler = (err, req, res, next) => {
   }
 
   if (process.env.NODE_ENV !== 'test' && statusCode >= 500) {
-    console.error('[DIORA ERROR]', err);
+    console.error('[DIORA ERROR]', err.message);
   }
+
+  // Never leak raw internal messages for unexpected 500s in production
+  const safeMessage =
+    isProductionEnv() && statusCode >= 500 && !isOperational
+      ? 'An unexpected server error occurred. Please try again shortly.'
+      : message;
 
   res.status(statusCode).json({
     success: false,
-    message,
+    message: safeMessage,
     ...(details ? { details } : {}),
-    ...(process.env.NODE_ENV === 'development' && statusCode >= 500 ? { stack: err.stack } : {}),
+    ...(!isProductionEnv() && statusCode >= 500 ? { stack: err.stack } : {}),
   });
 };

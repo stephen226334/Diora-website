@@ -20,9 +20,11 @@ export function StoreProvider({ children }) {
   });
   const [categories, setCategories] = useState([]);
   const [loaded, setLoaded] = useState(false);
+  const [storeError, setStoreError] = useState('');
 
   const refreshStore = useCallback(async () => {
     try {
+      setStoreError('');
       const [settingsRes, catRes] = await Promise.all([
         api.get('/store/settings'),
         api.get('/categories'),
@@ -30,7 +32,9 @@ export function StoreProvider({ children }) {
       if (settingsRes.data?.settings) setSettings(settingsRes.data.settings);
       if (catRes.data?.categories) setCategories(catRes.data.categories);
     } catch (err) {
-      console.error('Failed to hydrate store config:', err.message);
+      const msg = err?.response?.data?.message || err?.message || 'Unable to load store configuration.';
+      setStoreError(msg);
+      console.error('Failed to hydrate store config:', msg);
     } finally {
       setLoaded(true);
     }
@@ -41,7 +45,7 @@ export function StoreProvider({ children }) {
   }, [refreshStore]);
 
   return (
-    <StoreContext.Provider value={{ settings, categories, loaded, refreshStore }}>
+    <StoreContext.Provider value={{ settings, categories, loaded, storeError, refreshStore }}>
       {children}
     </StoreContext.Provider>
   );

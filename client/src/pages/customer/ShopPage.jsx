@@ -5,6 +5,7 @@ import api from '../../services/api';
 import { useStore } from '../../context/StoreContext';
 import ProductCard from '../../components/common/ProductCard';
 import { ProductCardSkeleton } from '../../components/common/LoadingSkeleton';
+import { getErrorMessage } from '../../utils/formatters';
 import useDebounce from '../../hooks/useDebounce';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 
@@ -34,6 +35,7 @@ export default function ShopPage() {
   const [products, setProducts] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, pages: 1, limit: 12 });
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
 
   const debouncedSearch = useDebounce(search, 300);
 
@@ -52,6 +54,7 @@ export default function ShopPage() {
   const fetchProducts = useCallback(async () => {
     try {
       setLoading(true);
+      setFetchError('');
       const params = {
         page,
         limit: 12,
@@ -68,7 +71,9 @@ export default function ShopPage() {
       setProducts(data.products || []);
       setPagination(data.pagination || { total: 0, page: 1, pages: 1, limit: 12 });
     } catch (err) {
-      console.error('Shop fetch failed:', err.message);
+      const msg = getErrorMessage(err, 'Unable to load the jewellery catalogue right now.');
+      setFetchError(msg);
+      console.error('Shop fetch failed:', msg);
     } finally {
       setLoading(false);
     }
@@ -361,6 +366,14 @@ export default function ShopPage() {
                 {Array.from({ length: 9 }).map((_, idx) => (
                   <ProductCardSkeleton key={idx} />
                 ))}
+              </div>
+            ) : fetchError ? (
+              <div className="text-center py-20 bg-cream/50 border border-beige px-6">
+                <h3 className="font-serif text-3xl text-ink mb-2">Unable to Load Collection</h3>
+                <p className="text-sm text-muted max-w-md mx-auto mb-6">{fetchError}</p>
+                <button type="button" onClick={fetchProducts} className="btn-primary">
+                  Try Again
+                </button>
               </div>
             ) : products.length === 0 ? (
               <div className="text-center py-20 bg-cream/50 border border-beige px-6">

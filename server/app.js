@@ -8,6 +8,8 @@ import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+import connectDB from './config/db.js';
+import { getAllowedOrigins, normalizeOrigin, isProductionEnv, isServerlessEnv } from './config/env.js';
 import { mongoSanitizeMiddleware } from './middleware/sanitizeMiddleware.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 
@@ -37,29 +39,30 @@ app.use(
   })
 );
 
-const allowedOrigins = [
-  process.env.CLIENT_URL || 'http://localhost:5173',
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:4173',
-];
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Allow non-browser clients (health probes, curl, Postman, server-to-server)
+    if (!origin) {
+      return callback(null, true);
+    }
+    const normalized = normalizeOrigin(origin);
+    const allowed = getAllowedOrigins();
+    if (allowed.includes(normalized)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204,
+};
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(null, false);
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
-);
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 if (process.env.NODE_ENV !== 'test') {
-  app.use(morgan('dev'));
+  app.use(morgan(isProductionEnv() ? 'combined' : 'dev'));
 }
 
 app.use(express.json({ limit: '2mb' }));
@@ -77,11 +80,31 @@ const apiLimiter = rateLimit({
 
 app.use('/api', apiLimiter);
 
-// Serve uploaded images safely
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Serve local uploaded images when running outside read-only serverless runtimes
+if (!isServerlessEnv()) {
+  app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+}
 
-// Health check (reports real MongoDB readiness without exposing credentials)
-app.get('/api/health', (req, res) => {
+// Root status endpoint (useful for verifying deployed backend URL directly)
+app.get('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    brand: 'DIORA',
+    message: 'DIORA E-Commerce API is running.',
+    health: '/api/health',
+  });
+});
+
+// Health check (lazily ensures DB connectivity in serverless environments without exposing secrets)
+app.get('/api/health', async (req, res) => {
+  if (mongoose.connection.readyState !== 1 && process.env.MONGODB_URI) {
+    try {
+      await connectDB();
+    } catch {
+      // Handled gracefully below via readyState check
+    }
+  }
+
   const readyStates = {
     0: 'disconnected',
     1: 'connected',
@@ -99,10 +122,23 @@ app.get('/api/health', (req, res) => {
       connected: dbConnected,
       state: readyStates[dbReadyState] || 'unknown',
     },
-    environment: process.env.NODE_ENV || 'development',
+    environment: process.env.NODE_ENV || (isProductionEnv() ? 'production' : 'development'),
+    runtime: isServerlessEnv() ? 'serverless' : 'server',
     timestamp: new Date().toISOString(),
   });
 });
+
+// Ensure cached MongoDB connection before executing any API controller (essential on Vercel cold starts)
+const ensureDatabaseConnection = async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    next(err);
+  }
+};
+
+app.use('/api', ensureDatabaseConnection);
 
 // Modular API routes
 app.use('/api/auth', authRoutes);

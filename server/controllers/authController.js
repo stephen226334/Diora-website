@@ -5,14 +5,16 @@ import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { signToken } from '../middleware/authMiddleware.js';
 import { sendPasswordResetEmail, sendEmail } from '../services/emailService.js';
+import { isProductionEnv, getPrimaryClientUrl } from '../config/env.js';
 
 const sendAuthResponse = (user, statusCode, res, message = 'Success') => {
   const token = signToken(user._id, user.role);
+  const isProd = isProductionEnv();
 
   res.cookie('diora_token', token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
 
@@ -95,11 +97,12 @@ export const login = asyncHandler(async (req, res) => {
 });
 
 export const logout = asyncHandler(async (req, res) => {
+  const isProd = isProductionEnv();
   res.cookie('diora_token', '', {
     httpOnly: true,
     expires: new Date(0),
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    sameSite: isProd ? 'none' : 'lax',
+    secure: isProd,
   });
 
   res.status(200).json({
@@ -188,14 +191,14 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   const resetToken = user.createPasswordResetToken();
   await user.save({ validateBeforeSave: false });
 
-  const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+  const clientUrl = getPrimaryClientUrl();
   const resetUrl = `${clientUrl}/reset-password/${resetToken}`;
   await sendPasswordResetEmail(user, resetUrl);
 
   res.status(200).json({
     success: true,
     message: 'If an account matches that email, password reset instructions have been sent.',
-    ...(process.env.NODE_ENV === 'development' && !process.env.EMAIL_USER
+    ...(!isProductionEnv() && !process.env.EMAIL_USER
       ? { devResetToken: resetToken, devResetUrl: resetUrl }
       : {}),
   });
