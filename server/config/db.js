@@ -67,7 +67,7 @@ const connectDB = async () => {
       .connect(uri, {
         autoIndex: true,
         maxPoolSize: 10,
-        serverSelectionTimeoutMS: 10000,
+        serverSelectionTimeoutMS: 8000,
         socketTimeoutMS: 45000,
       })
       .then((conn) => {

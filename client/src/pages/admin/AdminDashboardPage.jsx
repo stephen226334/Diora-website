@@ -24,7 +24,7 @@ import {
 import api from '../../services/api';
 import StatusBadge from '../../components/common/StatusBadge';
 import { PageLoader } from '../../components/common/LoadingSkeleton';
-import { formatINR, formatDate, resolveImageUrl } from '../../utils/formatters';
+import { formatINR, formatDate, resolveImageUrl, getErrorMessage } from '../../utils/formatters';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 
 export default function AdminDashboardPage() {
@@ -32,25 +32,46 @@ export default function AdminDashboardPage() {
   const [dashboard, setDashboard] = useState(null);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadMetrics = async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const [dashRes, anRes] = await Promise.all([
+        api.get('/admin/dashboard'),
+        api.get('/admin/analytics'),
+      ]);
+      setDashboard(dashRes.data);
+      setAnalytics(anRes.data.analytics);
+    } catch (err) {
+      const msg = getErrorMessage(err, 'Unable to load admin metrics right now.');
+      setError(msg);
+      console.error('Admin dashboard fetch failed:', msg);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    (async () => {
-      try {
-        const [dashRes, anRes] = await Promise.all([
-          api.get('/admin/dashboard'),
-          api.get('/admin/analytics'),
-        ]);
-        setDashboard(dashRes.data);
-        setAnalytics(anRes.data.analytics);
-      } catch (err) {
-        console.error('Admin dashboard fetch failed:', err.message);
-      } finally {
-        setLoading(false);
-      }
-    })();
+    loadMetrics();
   }, []);
 
-  if (loading || !dashboard) return <PageLoader label="Loading live atelier metrics..." />;
+  if (loading) return <PageLoader label="Loading live atelier metrics..." />;
+
+  if (error || !dashboard) {
+    return (
+      <div className="diora-card p-10 text-center space-y-4">
+        <h2 className="font-serif text-3xl text-ink">Unable to Load Dashboard Metrics</h2>
+        <p className="text-sm text-muted max-w-md mx-auto">
+          {error || 'Could not reach the DIORA backend service.'}
+        </p>
+        <button type="button" onClick={loadMetrics} className="btn-primary py-2.5 px-6 text-xs">
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   const kpis = [
     {

@@ -12,6 +12,8 @@
     "build": "npm --prefix client run build",
     "build:client": "npm --prefix client run build",
     "seed": "npm --prefix server run seed",
+    "seed:prod": "npm --prefix server run seed:prod",
+    "seed:demo": "npm --prefix server run seed:demo",
     "seed:admin": "npm --prefix server run seed:admin"
   },
   "dependencies": {
@@ -27,7 +29,7 @@
     "mongoose": "^8.9.5",
     "morgan": "^1.10.0",
     "multer": "^1.4.5-lts.1",
-    "nodemailer": "^6.9.16",
+    "nodemailer": "^10.6.3",
     "validator": "^13.12.0"
   }
 }

@@ -49,8 +49,13 @@ export default function AdminProductsPage() {
   const debouncedSearch = useDebounce(search, 280);
 
   const loadCategories = useCallback(async () => {
-    const { data } = await api.get('/categories?all=true');
-    setCategories(data.categories || []);
+    try {
+      const { data } = await api.get('/categories?all=true');
+      setCategories(data.categories || []);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to load categories.'));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadProducts = useCallback(async () => {

@@ -451,7 +451,29 @@ export const createCoupon = asyncHandler(async (req, res) => {
 });
 
 export const updateCoupon = asyncHandler(async (req, res) => {
-  const coupon = await Coupon.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+  const allowedFields = [
+    'code',
+    'description',
+    'discountType',
+    'discountValue',
+    'minOrderAmount',
+    'maxDiscountAmount',
+    'usageLimit',
+    'expiresAt',
+    'isActive',
+  ];
+  const updates = {};
+  for (const field of allowedFields) {
+    if (req.body[field] !== undefined) {
+      updates[field] =
+        field === 'code' ? String(req.body[field]).toUpperCase().trim() : req.body[field];
+    }
+  }
+
+  const coupon = await Coupon.findByIdAndUpdate(req.params.id, updates, {
+    new: true,
+    runValidators: true,
+  });
   if (!coupon) throw new AppError('Coupon not found.', 404);
   res.status(200).json({ success: true, message: 'Coupon updated.', coupon });
 });

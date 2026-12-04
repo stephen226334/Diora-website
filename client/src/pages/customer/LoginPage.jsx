@@ -12,7 +12,9 @@ export default function LoginPage() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/account';
+  const rawRedirect = searchParams.get('redirect') || '/account';
+  // Prevent open-redirect attacks: only allow safe internal relative paths
+  const redirect = /^\/(?!\/|\\)/.test(rawRedirect) ? rawRedirect : '/account';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

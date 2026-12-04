@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../config/env.js';
 import mongoose from 'mongoose';
 import connectDB from '../config/db.js';
 import User from '../models/User.js';
@@ -18,8 +18,17 @@ import { ensureAdminUser } from './seedAdmin.js';
 
 const seedDatabase = async () => {
   try {
+    const uri = (process.env.MONGODB_URI || '').trim();
+    const isAtlasOrProd =
+      process.env.NODE_ENV === 'production' || uri.startsWith('mongodb+srv://');
+    if (isAtlasOrProd && !process.argv.includes('--force-reset')) {
+      throw new Error(
+        'SAFETY GUARD: Destructive demo reset is blocked against production / MongoDB Atlas. Use "npm run seed" (idempotent production seeder) instead, or pass --force-reset explicitly if you intend to wipe data.'
+      );
+    }
+
     await connectDB();
-    console.log('Starting DIORA database seed...');
+    console.log('Starting DIORA local demo database reset & seed...');
 
     // Clean existing collections for a pristine deterministic seed
     await Promise.all([

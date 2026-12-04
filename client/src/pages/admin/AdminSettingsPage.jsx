@@ -14,6 +14,7 @@ export default function AdminSettingsPage() {
   const [settings, setSettings] = useState(null);
   const [coupons, setCoupons] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const [newCoupon, setNewCoupon] = useState({
     code: '',
@@ -24,16 +25,34 @@ export default function AdminSettingsPage() {
     maxDiscountAmount: 1500,
   });
 
-  useEffect(() => {
-    (async () => {
+  const loadSettings = async () => {
+    try {
+      setLoadError('');
       const [sRes, cRes] = await Promise.all([
         api.get('/admin/settings'),
         api.get('/admin/coupons'),
       ]);
       setSettings(sRes.data.settings);
       setCoupons(cRes.data.coupons || []);
-    })();
+    } catch (err) {
+      setLoadError(getErrorMessage(err, 'Unable to load store settings.'));
+    }
+  };
+
+  useEffect(() => {
+    loadSettings();
   }, []);
+
+  if (loadError) {
+    return (
+      <div className="diora-card p-8 text-center space-y-3">
+        <p className="text-sm text-ink">{loadError}</p>
+        <button type="button" onClick={loadSettings} className="btn-secondary py-2 px-5 text-xs">
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   if (!settings) return <p className="text-sm text-muted">Loading settings...</p>;
 
