@@ -15,7 +15,9 @@ export const getProducts = asyncHandler(async (req, res) => {
     sort = 'newest',
     featured,
     bestSeller,
+    bestSellers,
     newArrival,
+    newArrivals,
     customizable,
     availability,
     tag,
@@ -51,8 +53,8 @@ export const getProducts = asyncHandler(async (req, res) => {
   }
 
   if (featured === 'true') filter.featured = true;
-  if (bestSeller === 'true') filter.isBestSeller = true;
-  if (newArrival === 'true') filter.isNewArrival = true;
+  if (bestSeller === 'true' || bestSellers === 'true') filter.isBestSeller = true;
+  if (newArrival === 'true' || newArrivals === 'true') filter.isNewArrival = true;
   if (customizable === 'true') filter.customizable = true;
   if (availability && availability !== 'all') filter.availability = availability;
   if (tag) filter.tags = { $in: [new RegExp(String(tag), 'i')] };

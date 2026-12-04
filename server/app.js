@@ -85,8 +85,8 @@ if (!isServerlessEnv()) {
   app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 }
 
-// Root status endpoint (useful for verifying deployed backend URL directly)
-app.get('/', (req, res) => {
+// Root status endpoints (useful for verifying deployed backend URL directly)
+app.get(['/', '/api'], (req, res) => {
   res.status(200).json({
     success: true,
     brand: 'DIORA',
