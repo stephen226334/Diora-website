@@ -8,7 +8,7 @@ import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import connectDB from './config/db.js';
+import connectDB, { classifyMongoError } from './config/db.js';
 import { getAllowedOrigins, normalizeOrigin, isProductionEnv, isServerlessEnv } from './config/env.js';
 import { mongoSanitizeMiddleware } from './middleware/sanitizeMiddleware.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
@@ -97,11 +97,12 @@ app.get(['/', '/api'], (req, res) => {
 
 // Health check (lazily ensures DB connectivity in serverless environments without exposing secrets)
 app.get('/api/health', async (req, res) => {
-  if (mongoose.connection.readyState !== 1 && process.env.MONGODB_URI) {
+  let dbReason = null;
+  if (mongoose.connection.readyState !== 1) {
     try {
       await connectDB();
-    } catch {
-      // Handled gracefully below via readyState check
+    } catch (err) {
+      dbReason = err.dbErrorCode || classifyMongoError(err);
     }
   }
 
@@ -121,6 +122,7 @@ app.get('/api/health', async (req, res) => {
     database: {
       connected: dbConnected,
       state: readyStates[dbReadyState] || 'unknown',
+      ...(!dbConnected && dbReason ? { reason: dbReason } : {}),
     },
     environment: process.env.NODE_ENV || (isProductionEnv() ? 'production' : 'development'),
     runtime: isServerlessEnv() ? 'serverless' : 'server',

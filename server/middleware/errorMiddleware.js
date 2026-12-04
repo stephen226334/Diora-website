@@ -1,5 +1,6 @@
 import AppError from '../utils/AppError.js';
 import { isProductionEnv } from '../config/env.js';
+import { classifyMongoError } from '../config/db.js';
 
 export const notFound = (req, res, next) => {
   next(new AppError(`Route not found: ${req.method} ${req.originalUrl}`, 404));
@@ -31,17 +32,22 @@ export const errorHandler = (err, req, res, next) => {
     message = details[0] || 'Validation failed';
   }
 
-  // MongoDB network / connection errors (never expose Atlas URIs or hostnames)
+  // MongoDB connection / auth / URI errors (return 503 clearly distinct from 404/500, never exposing URIs/credentials)
   if (
+    err.isDatabaseError ||
     err.name === 'MongooseServerSelectionError' ||
     err.name === 'MongoServerSelectionError' ||
     err.name === 'MongoNetworkError' ||
-    err.name === 'MongoTimeoutError'
+    err.name === 'MongoTimeoutError' ||
+    err.name === 'MongoParseError'
   ) {
     statusCode = 503;
     message = 'Database service is temporarily unavailable. Please try again shortly.';
     details = null;
     isOperational = true;
+    if (process.env.NODE_ENV !== 'test') {
+      console.error('[DIORA DB ERROR]', err.dbErrorCode || classifyMongoError(err));
+    }
   }
 
   // Multer file upload error
