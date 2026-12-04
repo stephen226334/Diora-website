@@ -2,14 +2,32 @@
   "name": "diora-jewellery-platform",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "DIORA – Premium Handcrafted Jewellery E-Commerce Platform",
   "scripts": {
-    "install:all": "npm --prefix server install && npm --prefix client install",
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
     "start:server": "npm --prefix server start",
+    "build": "npm --prefix client run build",
     "build:client": "npm --prefix client run build",
     "seed": "npm --prefix server run seed",
     "seed:admin": "npm --prefix server run seed:admin"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.5.1",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5",
+    "morgan": "^1.10.0",
+    "multer": "^1.4.5-lts.1",
+    "nodemailer": "^6.9.16",
+    "validator": "^13.12.0"
   }
 }

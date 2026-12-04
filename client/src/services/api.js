@@ -12,11 +12,6 @@ const resolveApiConfig = () => {
   const rawEnvUrl = (import.meta.env.VITE_API_URL || '').trim();
 
   if (!rawEnvUrl) {
-    if (import.meta.env.PROD) {
-      console.warn(
-        '[DIORA] VITE_API_URL is not set. Using same-origin "/api". If your backend is deployed as a separate Vercel project, set VITE_API_URL=https://<your-backend>.vercel.app in Vercel Frontend Environment Variables and redeploy.'
-      );
-    }
     return {
       apiUrl: '/api',
       serverOrigin: '',

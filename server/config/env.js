@@ -39,11 +39,20 @@ export const getAllowedOrigins = () => {
     .map(normalizeOrigin)
     .filter((o) => o && o !== '*');
 
+  // Automatically allow this deployment's own exact Vercel origins (never wildcard)
+  const vercelOwnOrigins = [
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+  ]
+    .filter(Boolean)
+    .map((host) => normalizeOrigin(host.startsWith('http') ? host : `https://${host}`));
+
   if (!isProductionEnv()) {
-    return Array.from(new Set([...configured, ...DEV_ORIGINS]));
+    return Array.from(new Set([...configured, ...vercelOwnOrigins, ...DEV_ORIGINS]));
   }
 
-  return Array.from(new Set(configured));
+  return Array.from(new Set([...configured, ...vercelOwnOrigins]));
 };
 
 export const getPrimaryClientUrl = () => {
