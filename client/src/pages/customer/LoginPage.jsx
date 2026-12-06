@@ -13,8 +13,11 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const rawRedirect = searchParams.get('redirect') || '/account';
-  // Prevent open-redirect attacks: only allow safe internal relative paths
-  const redirect = /^\/(?!\/|\\)/.test(rawRedirect) ? rawRedirect : '/account';
+  // Prevent open-redirect attacks: only allow safe internal relative paths without control chars
+  const redirect =
+    /^\/(?!\/|\\)/.test(rawRedirect) && !/[\u0000-\u001f\u007f]/.test(rawRedirect)
+      ? rawRedirect
+      : '/account';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

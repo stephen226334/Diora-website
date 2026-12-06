@@ -7,15 +7,35 @@ import {
   deleteProduct,
 } from '../controllers/productController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
-import { uploadProductImages } from '../middleware/uploadMiddleware.js';
+import {
+  uploadProductImages,
+  validateUploadedImagesMiddleware,
+} from '../middleware/uploadMiddleware.js';
+import { searchLimiter, uploadLimiter } from '../middleware/rateLimitMiddleware.js';
 
 const router = express.Router();
 
-router.get('/', getProducts);
+router.get('/', searchLimiter, getProducts);
 router.get('/:id', getProductById);
 
-router.post('/', protect, authorize('admin'), uploadProductImages.array('imageFiles', 6), createProduct);
-router.put('/:id', protect, authorize('admin'), uploadProductImages.array('imageFiles', 6), updateProduct);
+router.post(
+  '/',
+  protect,
+  authorize('admin'),
+  uploadLimiter,
+  uploadProductImages.array('imageFiles', 6),
+  validateUploadedImagesMiddleware,
+  createProduct
+);
+router.put(
+  '/:id',
+  protect,
+  authorize('admin'),
+  uploadLimiter,
+  uploadProductImages.array('imageFiles', 6),
+  validateUploadedImagesMiddleware,
+  updateProduct
+);
 router.delete('/:id', protect, authorize('admin'), deleteProduct);
 
 export default router;

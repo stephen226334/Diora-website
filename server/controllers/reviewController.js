@@ -3,21 +3,32 @@ import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
+import {
+  assertAllowedBodyFields,
+  assertValidObjectId,
+  parseStrictPositiveInt,
+} from '../utils/validation.js';
 
 export const getProductReviews = asyncHandler(async (req, res) => {
+  assertValidObjectId(req.params.productId, 'product ID');
   const reviews = await Review.find({
     product: req.params.productId,
     isApproved: true,
-  }).sort({ createdAt: -1 });
+  })
+    .select('-__v')
+    .sort({ createdAt: -1 });
 
   res.status(200).json({ success: true, reviews });
 });
 
 export const createReview = asyncHandler(async (req, res) => {
+  assertAllowedBodyFields(req.body, ['productId', 'rating', 'title', 'comment']);
   const { productId, rating, title = '', comment } = req.body;
-  if (!productId || !rating || !comment) {
+  assertValidObjectId(productId, 'product ID');
+  if (rating === undefined || !comment || !String(comment).trim()) {
     throw new AppError('Product, rating, and review comment are required.', 400);
   }
+  const cleanRating = parseStrictPositiveInt(rating, { min: 1, max: 5, label: 'Rating' });
 
   const product = await Product.findById(productId);
   if (!product) {
@@ -39,9 +50,9 @@ export const createReview = asyncHandler(async (req, res) => {
     product: productId,
     user: req.user._id,
     userName: req.user.name,
-    rating: Math.max(1, Math.min(5, Number(rating))),
-    title: String(title).trim(),
-    comment: String(comment).trim(),
+    rating: cleanRating,
+    title: String(title).trim().slice(0, 120),
+    comment: String(comment).trim().slice(0, 1200),
     isVerifiedPurchase: Boolean(verifiedOrder),
     isApproved: true,
   });
@@ -54,6 +65,7 @@ export const createReview = asyncHandler(async (req, res) => {
 });
 
 export const deleteReview = asyncHandler(async (req, res) => {
+  assertValidObjectId(req.params.id, 'review ID');
   const review = await Review.findById(req.params.id);
   if (!review) throw new AppError('Review not found.', 404);
 

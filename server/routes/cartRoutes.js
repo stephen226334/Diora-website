@@ -10,6 +10,7 @@ import {
   syncCart,
 } from '../controllers/cartController.js';
 import { protect } from '../middleware/authMiddleware.js';
+import { couponLimiter } from '../middleware/rateLimitMiddleware.js';
 
 const router = express.Router();
 
@@ -19,7 +20,7 @@ router.post('/items', addToCart);
 router.put('/items/:itemId', updateCartItem);
 router.delete('/items/:itemId', removeCartItem);
 router.delete('/', clearCart);
-router.post('/coupon', applyCoupon);
+router.post('/coupon', couponLimiter, applyCoupon);
 router.delete('/coupon', removeCoupon);
 router.post('/sync', syncCart);
 

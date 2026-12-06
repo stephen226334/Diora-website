@@ -60,9 +60,23 @@ const userSchema = new mongoose.Schema(
       type: Date,
       select: false,
     },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
   },
   {
     timestamps: true,
+    toJSON: {
+      transform: (_doc, ret) => {
+        delete ret.password;
+        delete ret.resetPasswordToken;
+        delete ret.resetPasswordExpire;
+        delete ret.tokenVersion;
+        delete ret.__v;
+        return ret;
+      },
+    },
   }
 );
 

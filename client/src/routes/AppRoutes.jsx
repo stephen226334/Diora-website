@@ -12,6 +12,7 @@ import CustomDesignsPage from '../pages/customer/CustomDesignsPage';
 import CartPage from '../pages/customer/CartPage';
 import CheckoutPage from '../pages/customer/CheckoutPage';
 import DemoPaymentGatewayPage from '../pages/customer/DemoPaymentGatewayPage';
+import PaymentCheckoutPage from '../pages/customer/PaymentCheckoutPage';
 import OrderConfirmationPage from '../pages/customer/OrderConfirmationPage';
 import LoginPage from '../pages/customer/LoginPage';
 import RegisterPage from '../pages/customer/RegisterPage';
@@ -69,6 +70,14 @@ export default function AppRoutes() {
           element={
             <ProtectedRoute>
               <DemoPaymentGatewayPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/payment/:orderId"
+          element={
+            <ProtectedRoute>
+              <PaymentCheckoutPage />
             </ProtectedRoute>
           }
         />

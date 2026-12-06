@@ -7,14 +7,21 @@ import {
   respondToQuotation,
 } from '../controllers/customOrderController.js';
 import { protect, optionalAuth } from '../middleware/authMiddleware.js';
-import { uploadCustomReferenceImages } from '../middleware/uploadMiddleware.js';
+import {
+  uploadCustomReferenceImages,
+  validateUploadedImagesMiddleware,
+} from '../middleware/uploadMiddleware.js';
+import { publicFormLimiter, uploadLimiter } from '../middleware/rateLimitMiddleware.js';
 
 const router = express.Router();
 
 router.post(
   '/',
+  publicFormLimiter,
+  uploadLimiter,
   optionalAuth,
   uploadCustomReferenceImages.array('referenceImages', 5),
+  validateUploadedImagesMiddleware,
   createCustomOrder
 );
 router.get('/my-requests', protect, getMyCustomOrders);

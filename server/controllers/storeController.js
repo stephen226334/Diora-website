@@ -1,8 +1,8 @@
-import validator from 'validator';
 import Coupon from '../models/Coupon.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { getStoreSettingsDoc } from '../services/pricingService.js';
+import { assertAllowedBodyFields, normalizeAndValidateEmail } from '../utils/validation.js';
 
 export const getPublicStoreSettings = asyncHandler(async (req, res) => {
   const settings = await getStoreSettingsDoc();
@@ -39,12 +39,8 @@ export const getActiveCoupons = asyncHandler(async (req, res) => {
 });
 
 export const subscribeNewsletter = asyncHandler(async (req, res) => {
-  const { email } = req.body;
-  if (!email || !validator.isEmail(String(email))) {
-    throw new AppError('Please enter a valid email address.', 400);
-  }
-
-  const normalized = String(email).toLowerCase().trim();
+  assertAllowedBodyFields(req.body, ['email']);
+  const normalized = normalizeAndValidateEmail(req.body.email);
   const settings = await getStoreSettingsDoc();
 
   const already = settings.newsletterSubscribers.some((s) => s.email === normalized);
@@ -62,20 +58,24 @@ export const subscribeNewsletter = asyncHandler(async (req, res) => {
 });
 
 export const submitContactInquiry = asyncHandler(async (req, res) => {
+  assertAllowedBodyFields(req.body, ['name', 'email', 'subject', 'message']);
   const { name, email, subject = 'General Inquiry', message } = req.body;
   if (!name || !email || !message) {
     throw new AppError('Name, email, and message are required.', 400);
   }
-  if (!validator.isEmail(String(email))) {
-    throw new AppError('Please enter a valid email address.', 400);
+  const normalizedEmail = normalizeAndValidateEmail(email);
+  const cleanName = String(name).trim().slice(0, 100);
+  const cleanMessage = String(message).trim();
+  if (cleanName.length < 2 || cleanMessage.length < 5) {
+    throw new AppError('Please provide your name and a message of at least 5 characters.', 400);
   }
 
   const settings = await getStoreSettingsDoc();
   settings.contactInquiries.push({
-    name: String(name).trim(),
-    email: String(email).toLowerCase().trim(),
-    subject: String(subject).trim(),
-    message: String(message).trim().slice(0, 2000),
+    name: cleanName,
+    email: normalizedEmail,
+    subject: String(subject).trim().slice(0, 150),
+    message: cleanMessage.slice(0, 2000),
     createdAt: new Date(),
   });
   await settings.save();

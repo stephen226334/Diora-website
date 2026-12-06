@@ -9,8 +9,18 @@ import Coupon from '../models/Coupon.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { getStoreSettingsDoc } from '../services/pricingService.js';
-import { persistUploadedFile } from '../middleware/uploadMiddleware.js';
+import { persistUploadedFile, cleanupUploadedFiles } from '../middleware/uploadMiddleware.js';
 import { sendCustomOrderUpdateEmail } from '../services/emailService.js';
+import { updateAdminOrderTransactional } from '../services/orderStateService.js';
+import { ensureSafeForUnpaidOrderCancellation } from '../services/payments/paymentService.js';
+import {
+  assertAllowedBodyFields,
+  assertValidObjectId,
+  escapeRegex,
+  parsePaginationParams,
+  parseStrictNumber,
+  parseStrictPositiveInt,
+} from '../utils/validation.js';
 
 export const getDashboardStats = asyncHandler(async (req, res) => {
   const [
@@ -102,7 +112,7 @@ export const getAnalytics = asyncHandler(async (req, res) => {
         { $sort: { revenue: -1 } },
       ]),
       Payment.aggregate([
-        { $match: { status: { $in: ['success', 'initiated'] } } },
+        { $match: { status: { $in: ['captured', 'success', 'initiated', 'pending'] } } },
         { $group: { _id: '$method', count: { $sum: 1 }, total: { $sum: '$amount' } } },
       ]),
       Product.find({ isActive: true })
@@ -150,24 +160,30 @@ export const getAnalytics = asyncHandler(async (req, res) => {
 });
 
 export const getAdminProducts = asyncHandler(async (req, res) => {
-  const { search = '', category = '', availability = '', page = 1, limit = 25 } = req.query;
+  const { search = '', category = '', availability = '' } = req.query;
   const filter = {};
 
-  if (category && category !== 'all') filter.category = category;
+  if (category && category !== 'all') {
+    assertValidObjectId(String(category), 'category filter ID');
+    filter.category = category;
+  }
   if (availability && availability !== 'all') filter.availability = availability;
-  if (search.trim()) {
-    const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  if (String(search).trim()) {
+    const regex = new RegExp(escapeRegex(search, 100), 'i');
     filter.$or = [{ name: regex }, { sku: regex }, { tags: regex }];
   }
 
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 25));
+  const { page: pageNum, limit: limitNum, skip } = parsePaginationParams(req.query, {
+    defaultPage: 1,
+    defaultLimit: 25,
+    maxLimit: 100,
+  });
 
   const [products, total] = await Promise.all([
     Product.find(filter)
       .populate('category', 'name slug')
       .sort({ createdAt: -1 })
-      .skip((pageNum - 1) * limitNum)
+      .skip(skip)
       .limit(limitNum),
     Product.countDocuments(filter),
   ]);
@@ -180,24 +196,27 @@ export const getAdminProducts = asyncHandler(async (req, res) => {
 });
 
 export const getAdminOrders = asyncHandler(async (req, res) => {
-  const { status = '', paymentStatus = '', search = '', page = 1, limit = 20 } = req.query;
+  const { status = '', paymentStatus = '', search = '' } = req.query;
   const filter = {};
   if (status && status !== 'all') filter.orderStatus = status;
   if (paymentStatus && paymentStatus !== 'all') filter.paymentStatus = paymentStatus;
-  if (search.trim()) {
-    const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  if (String(search).trim()) {
+    const regex = new RegExp(escapeRegex(search, 100), 'i');
     filter.$or = [{ orderNumber: regex }, { 'shippingAddress.fullName': regex }, { 'shippingAddress.city': regex }];
   }
 
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+  const { page: pageNum, limit: limitNum, skip } = parsePaginationParams(req.query, {
+    defaultPage: 1,
+    defaultLimit: 20,
+    maxLimit: 100,
+  });
 
   const [orders, total] = await Promise.all([
     Order.find(filter)
       .populate('user', 'name email phone')
       .populate('payment', 'transactionId method status maskedReference paidAt isDemo')
       .sort({ createdAt: -1 })
-      .skip((pageNum - 1) * limitNum)
+      .skip(skip)
       .limit(limitNum),
     Order.countDocuments(filter),
   ]);
@@ -210,53 +229,39 @@ export const getAdminOrders = asyncHandler(async (req, res) => {
 });
 
 export const updateAdminOrderStatus = asyncHandler(async (req, res) => {
-  const { orderStatus, paymentStatus, trackingNumber, courierName, note = '' } = req.body;
-  const order = await Order.findById(req.params.id);
-  if (!order) throw new AppError('Order not found.', 404);
+  assertValidObjectId(req.params.id, 'order ID');
+  assertAllowedBodyFields(req.body, [
+    'orderStatus',
+    'paymentStatus',
+    'refundVerification',
+    'trackingNumber',
+    'courierName',
+    'note',
+  ]);
 
-  const prevStatus = order.orderStatus;
+  const {
+    orderStatus,
+    paymentStatus,
+    refundVerification,
+    trackingNumber,
+    courierName,
+    note = '',
+  } = req.body;
 
-  if (orderStatus) {
-    const validStatuses = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'];
-    if (!validStatuses.includes(orderStatus)) {
-      throw new AppError('Invalid order status.', 400);
-    }
-    order.orderStatus = orderStatus;
-    order.statusHistory.push({
-      status: orderStatus,
-      note: note || `Order status updated to ${orderStatus} by admin.`,
-      updatedAt: new Date(),
-      updatedBy: req.user._id,
-    });
-
-    if (orderStatus === 'cancelled' && prevStatus !== 'cancelled') {
-      order.cancelledAt = new Date();
-      order.cancelReason = note || 'Cancelled by admin';
-      for (const item of order.items) {
-        await Product.findByIdAndUpdate(item.product, {
-          $inc: { stock: item.quantity, salesCount: -item.quantity },
-        });
-      }
-    }
-
-    if (orderStatus === 'delivered' && order.paymentMethod === 'COD' && order.paymentStatus === 'pending') {
-      order.paymentStatus = 'paid';
-      if (order.payment) {
-        await Payment.findByIdAndUpdate(order.payment, { status: 'success', paidAt: new Date() });
-      }
-    }
+  if (orderStatus === 'cancelled') {
+    await ensureSafeForUnpaidOrderCancellation(req.params.id, req.user._id);
   }
 
-  if (paymentStatus && ['pending', 'paid', 'failed', 'refunded'].includes(paymentStatus)) {
-    order.paymentStatus = paymentStatus;
-  }
-  if (trackingNumber !== undefined) order.trackingNumber = String(trackingNumber).trim();
-  if (courierName !== undefined) order.courierName = String(courierName).trim();
-
-  await order.save();
-  const populated = await Order.findById(order._id)
-    .populate('user', 'name email phone')
-    .populate('payment');
+  const populated = await updateAdminOrderTransactional({
+    orderId: req.params.id,
+    actorUser: req.user,
+    orderStatus,
+    paymentStatus,
+    refundVerification,
+    trackingNumber,
+    courierName,
+    note,
+  });
 
   res.status(200).json({
     success: true,
@@ -268,12 +273,15 @@ export const updateAdminOrderStatus = asyncHandler(async (req, res) => {
 export const getAdminCustomers = asyncHandler(async (req, res) => {
   const { search = '' } = req.query;
   const filter = { role: 'customer' };
-  if (search.trim()) {
-    const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  if (String(search).trim()) {
+    const regex = new RegExp(escapeRegex(search, 100), 'i');
     filter.$or = [{ name: regex }, { email: regex }, { phone: regex }];
   }
 
-  const customers = await User.find(filter).sort({ createdAt: -1 }).lean();
+  const customers = await User.find(filter)
+    .select('-password -resetPasswordToken -resetPasswordExpire -tokenVersion -__v')
+    .sort({ createdAt: -1 })
+    .lean();
   const orderStats = await Order.aggregate([
     { $match: { orderStatus: { $ne: 'cancelled' } } },
     {
@@ -301,7 +309,8 @@ export const getAdminCustomers = asyncHandler(async (req, res) => {
 });
 
 export const getAdminCustomerDetails = asyncHandler(async (req, res) => {
-  const customer = await User.findById(req.params.id);
+  assertValidObjectId(req.params.id, 'customer ID');
+  const customer = await User.findOne({ _id: req.params.id, role: 'customer' });
   if (!customer) throw new AppError('Customer not found.', 404);
 
   const [orders, customOrders] = await Promise.all([
@@ -318,10 +327,18 @@ export const getAdminCustomerDetails = asyncHandler(async (req, res) => {
 });
 
 export const toggleCustomerStatus = asyncHandler(async (req, res) => {
+  assertValidObjectId(req.params.id, 'customer ID');
+  if (req.body && Object.keys(req.body).length > 0) {
+    assertAllowedBodyFields(req.body, ['isActive']);
+  }
   const customer = await User.findOne({ _id: req.params.id, role: 'customer' });
   if (!customer) throw new AppError('Customer not found.', 404);
 
-  customer.isActive = req.body.isActive !== undefined ? Boolean(req.body.isActive) : !customer.isActive;
+  const nextActive = req.body?.isActive !== undefined ? Boolean(req.body.isActive) : !customer.isActive;
+  customer.isActive = nextActive;
+  if (!nextActive) {
+    customer.tokenVersion = Number(customer.tokenVersion || 0) + 1;
+  }
   await customer.save({ validateBeforeSave: false });
 
   res.status(200).json({
@@ -343,16 +360,25 @@ export const getAdminCustomOrders = asyncHandler(async (req, res) => {
 });
 
 export const updateAdminCustomOrder = asyncHandler(async (req, res) => {
+  assertValidObjectId(req.params.id, 'custom request ID');
+  assertAllowedBodyFields(req.body, ['status', 'adminNotes', 'quotation', 'note']);
   const { status, adminNotes, quotation, note = '' } = req.body;
   const customOrder = await CustomOrder.findById(req.params.id);
   if (!customOrder) throw new AppError('Custom design request not found.', 404);
 
   if (quotation && typeof quotation === 'object') {
+    const qAmount =
+      quotation.amount !== undefined
+        ? parseStrictNumber(quotation.amount, { min: 1, max: 10_000_000, label: 'Quotation amount' })
+        : customOrder.quotation?.amount;
+    const qDays =
+      quotation.estimatedDays !== undefined
+        ? parseStrictPositiveInt(quotation.estimatedDays, { min: 1, max: 365, label: 'Estimated days' })
+        : customOrder.quotation?.estimatedDays;
     customOrder.quotation = {
-      amount: quotation.amount !== undefined ? Number(quotation.amount) : customOrder.quotation?.amount,
-      estimatedDays:
-        quotation.estimatedDays !== undefined ? Number(quotation.estimatedDays) : customOrder.quotation?.estimatedDays,
-      breakdown: quotation.breakdown !== undefined ? String(quotation.breakdown) : customOrder.quotation?.breakdown || '',
+      amount: qAmount,
+      estimatedDays: qDays,
+      breakdown: quotation.breakdown !== undefined ? String(quotation.breakdown).slice(0, 1500) : customOrder.quotation?.breakdown || '',
       validUntil: quotation.validUntil ? new Date(quotation.validUntil) : customOrder.quotation?.validUntil,
       sentAt: new Date(),
     };
@@ -417,6 +443,10 @@ export const getAdminReviews = asyncHandler(async (req, res) => {
 });
 
 export const toggleReviewApproval = asyncHandler(async (req, res) => {
+  assertValidObjectId(req.params.id, 'review ID');
+  if (req.body && Object.keys(req.body).length > 0) {
+    assertAllowedBodyFields(req.body, ['isApproved']);
+  }
   const review = await Review.findById(req.params.id);
   if (!review) throw new AppError('Review not found.', 404);
   review.isApproved = req.body.isApproved !== undefined ? Boolean(req.body.isApproved) : !review.isApproved;
@@ -431,18 +461,58 @@ export const getAdminCoupons = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, coupons });
 });
 
+const COUPON_ALLOWED_FIELDS = [
+  'code',
+  'description',
+  'discountType',
+  'discountValue',
+  'minOrderAmount',
+  'maxDiscountAmount',
+  'usageLimit',
+  'expiresAt',
+  'isActive',
+];
+
 export const createCoupon = asyncHandler(async (req, res) => {
-  const { code, description, discountType, discountValue, minOrderAmount, maxDiscountAmount, usageLimit, expiresAt, isActive } = req.body;
-  if (!code || !discountValue) throw new AppError('Coupon code and discount value are required.', 400);
+  assertAllowedBodyFields(req.body, COUPON_ALLOWED_FIELDS);
+  const { code, description, discountType = 'percentage', discountValue, minOrderAmount, maxDiscountAmount, usageLimit, expiresAt, isActive } = req.body;
+  if (!code || discountValue === undefined || discountValue === '') {
+    throw new AppError('Coupon code and discount value are required.', 400);
+  }
+  const cleanCode = String(code).toUpperCase().trim();
+  if (!/^[A-Z0-9_-]{2,40}$/.test(cleanCode)) {
+    throw new AppError('Coupon code must be 2-40 uppercase alphanumeric characters.', 400);
+  }
+  if (!['percentage', 'fixed'].includes(discountType)) {
+    throw new AppError('Coupon discountType must be "percentage" or "fixed".', 400);
+  }
+  const maxVal = discountType === 'percentage' ? 100 : 1_000_000;
+  const cleanDiscountValue = parseStrictNumber(discountValue, {
+    min: 1,
+    max: maxVal,
+    label: 'Discount value',
+  });
+  const cleanMinOrder =
+    minOrderAmount !== undefined && minOrderAmount !== ''
+      ? parseStrictNumber(minOrderAmount, { min: 0, max: 10_000_000, label: 'Minimum order amount' })
+      : 0;
+  const cleanMaxDiscount =
+    maxDiscountAmount !== undefined && maxDiscountAmount !== '' && maxDiscountAmount !== null
+      ? parseStrictNumber(maxDiscountAmount, { min: 1, max: 1_000_000, label: 'Maximum discount amount' })
+      : null;
+  const cleanUsageLimit =
+    usageLimit !== undefined && usageLimit !== '' && usageLimit !== null
+      ? parseStrictPositiveInt(usageLimit, { min: 1, max: 1_000_000, label: 'Usage limit' })
+      : null;
 
   const coupon = await Coupon.create({
-    code: String(code).toUpperCase().trim(),
-    description: description || '',
-    discountType: discountType || 'percentage',
-    discountValue: Number(discountValue),
-    minOrderAmount: Number(minOrderAmount || 0),
-    maxDiscountAmount: maxDiscountAmount ? Number(maxDiscountAmount) : null,
-    usageLimit: usageLimit ? Number(usageLimit) : null,
+    code: cleanCode,
+    description: String(description || '').trim().slice(0, 300),
+    discountType,
+    discountValue: cleanDiscountValue,
+    minOrderAmount: cleanMinOrder,
+    maxDiscountAmount: cleanMaxDiscount,
+    usageLimit: cleanUsageLimit,
     expiresAt: expiresAt ? new Date(expiresAt) : null,
     isActive: isActive !== undefined ? Boolean(isActive) : true,
   });
@@ -451,34 +521,65 @@ export const createCoupon = asyncHandler(async (req, res) => {
 });
 
 export const updateCoupon = asyncHandler(async (req, res) => {
-  const allowedFields = [
-    'code',
-    'description',
-    'discountType',
-    'discountValue',
-    'minOrderAmount',
-    'maxDiscountAmount',
-    'usageLimit',
-    'expiresAt',
-    'isActive',
-  ];
-  const updates = {};
-  for (const field of allowedFields) {
-    if (req.body[field] !== undefined) {
-      updates[field] =
-        field === 'code' ? String(req.body[field]).toUpperCase().trim() : req.body[field];
-    }
+  assertValidObjectId(req.params.id, 'coupon ID');
+  assertAllowedBodyFields(req.body, COUPON_ALLOWED_FIELDS);
+
+  const existing = await Coupon.findById(req.params.id);
+  if (!existing) throw new AppError('Coupon not found.', 404);
+
+  const nextType = req.body.discountType || existing.discountType;
+  if (!['percentage', 'fixed'].includes(nextType)) {
+    throw new AppError('Coupon discountType must be "percentage" or "fixed".', 400);
   }
+
+  const updates = {};
+  if (req.body.code !== undefined) {
+    const cleanCode = String(req.body.code).toUpperCase().trim();
+    if (!/^[A-Z0-9_-]{2,40}$/.test(cleanCode)) {
+      throw new AppError('Coupon code must be 2-40 uppercase alphanumeric characters.', 400);
+    }
+    updates.code = cleanCode;
+  }
+  if (req.body.description !== undefined) updates.description = String(req.body.description).trim().slice(0, 300);
+  if (req.body.discountType !== undefined) updates.discountType = nextType;
+  if (req.body.discountValue !== undefined) {
+    updates.discountValue = parseStrictNumber(req.body.discountValue, {
+      min: 1,
+      max: nextType === 'percentage' ? 100 : 1_000_000,
+      label: 'Discount value',
+    });
+  }
+  if (req.body.minOrderAmount !== undefined) {
+    updates.minOrderAmount = parseStrictNumber(req.body.minOrderAmount, {
+      min: 0,
+      max: 10_000_000,
+      label: 'Minimum order amount',
+    });
+  }
+  if (req.body.maxDiscountAmount !== undefined) {
+    updates.maxDiscountAmount =
+      req.body.maxDiscountAmount === null || req.body.maxDiscountAmount === ''
+        ? null
+        : parseStrictNumber(req.body.maxDiscountAmount, { min: 1, max: 1_000_000, label: 'Max discount amount' });
+  }
+  if (req.body.usageLimit !== undefined) {
+    updates.usageLimit =
+      req.body.usageLimit === null || req.body.usageLimit === ''
+        ? null
+        : parseStrictPositiveInt(req.body.usageLimit, { min: 1, max: 1_000_000, label: 'Usage limit' });
+  }
+  if (req.body.expiresAt !== undefined) updates.expiresAt = req.body.expiresAt ? new Date(req.body.expiresAt) : null;
+  if (req.body.isActive !== undefined) updates.isActive = Boolean(req.body.isActive);
 
   const coupon = await Coupon.findByIdAndUpdate(req.params.id, updates, {
     new: true,
     runValidators: true,
   });
-  if (!coupon) throw new AppError('Coupon not found.', 404);
   res.status(200).json({ success: true, message: 'Coupon updated.', coupon });
 });
 
 export const deleteCoupon = asyncHandler(async (req, res) => {
+  assertValidObjectId(req.params.id, 'coupon ID');
   const coupon = await Coupon.findByIdAndDelete(req.params.id);
   if (!coupon) throw new AppError('Coupon not found.', 404);
   res.status(200).json({ success: true, message: 'Coupon deleted.' });
@@ -490,7 +591,6 @@ export const getAdminSettings = asyncHandler(async (req, res) => {
 });
 
 export const updateAdminSettings = asyncHandler(async (req, res) => {
-  const settings = await getStoreSettingsDoc();
   const allowedFields = [
     'storeName',
     'tagline',
@@ -505,6 +605,26 @@ export const updateAdminSettings = asyncHandler(async (req, res) => {
     'featuredProductIds',
     'socialLinks',
   ];
+  assertAllowedBodyFields(req.body, allowedFields);
+  const settings = await getStoreSettingsDoc();
+
+  if (req.body.freeShippingThreshold !== undefined) {
+    req.body.freeShippingThreshold = parseStrictNumber(req.body.freeShippingThreshold, {
+      min: 0,
+      max: 1_000_000,
+      label: 'Free shipping threshold',
+    });
+  }
+  if (req.body.standardShippingFee !== undefined) {
+    req.body.standardShippingFee = parseStrictNumber(req.body.standardShippingFee, {
+      min: 0,
+      max: 100_000,
+      label: 'Standard shipping fee',
+    });
+  }
+  if (req.body.taxRate !== undefined) {
+    req.body.taxRate = parseStrictNumber(req.body.taxRate, { min: 0, max: 28, label: 'Tax rate' });
+  }
 
   for (const field of allowedFields) {
     if (req.body[field] !== undefined) {
@@ -517,12 +637,17 @@ export const updateAdminSettings = asyncHandler(async (req, res) => {
 });
 
 export const uploadAdminImage = asyncHandler(async (req, res) => {
-  if (!req.file) {
-    throw new AppError('No image file uploaded.', 400);
+  try {
+    if (!req.file) {
+      throw new AppError('No image file uploaded.', 400);
+    }
+    const saved = await persistUploadedFile(req.file, 'products');
+    res.status(201).json({
+      success: true,
+      image: saved,
+    });
+  } catch (err) {
+    await cleanupUploadedFiles(req.file ? [req.file] : []);
+    throw err;
   }
-  const saved = await persistUploadedFile(req.file, 'products');
-  res.status(201).json({
-    success: true,
-    image: saved,
-  });
 });

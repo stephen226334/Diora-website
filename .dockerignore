@@ -1,0 +1,35 @@
+# Version control & editor metadata
+.git
+.gitignore
+.vscode
+.idea
+*.swp
+.DS_Store
+Thumbs.db
+
+# Secrets & local environment files (NEVER include in Docker contexts)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Dependencies & build outputs
+node_modules
+**/node_modules
+client/dist
+**/coverage
+
+# Runtime logs & local uploaded media
+logs
+**/logs
+*.log
+server/uploads
+**/uploads
+
+# Documentation & local launcher scripts
+docs
+README*.md
+*.bat
+*.ps1

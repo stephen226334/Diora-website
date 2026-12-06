@@ -13,6 +13,9 @@ import Review from '../models/Review.js';
 import StoreSettings from '../models/StoreSettings.js';
 import Cart from '../models/Cart.js';
 import Wishlist from '../models/Wishlist.js';
+import IdempotencyKey from '../models/IdempotencyKey.js';
+import RevokedToken from '../models/RevokedToken.js';
+import WebhookEvent from '../models/WebhookEvent.js';
 import { CATEGORIES_SEED, buildSeedProducts, COUPONS_SEED, VERIFIED_IMAGES } from './seedData.js';
 import { ensureAdminUser } from './seedAdmin.js';
 import { slugify } from '../utils/helpers.js';
@@ -90,6 +93,9 @@ export const runProductionSeed = async () => {
     CustomOrder.createIndexes(),
     Review.createIndexes(),
     StoreSettings.createIndexes(),
+    IdempotencyKey.createIndexes(),
+    RevokedToken.createIndexes(),
+    WebhookEvent.createIndexes(),
   ]);
 
   // 2. Idempotent Admin Provisioning (never overwrites existing admin)

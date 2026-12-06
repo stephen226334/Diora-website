@@ -113,11 +113,6 @@ export default function Footer() {
                   Contact Concierge
                 </Link>
               </li>
-              <li>
-                <Link to="/admin/login" className="hover:text-gold transition-colors text-cream/55">
-                  Atelier Admin Portal
-                </Link>
-              </li>
             </ul>
           </div>
 

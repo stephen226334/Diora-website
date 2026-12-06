@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   ShieldAlert,
@@ -47,6 +47,13 @@ const UPI_SCENARIOS = [
   { id: 'INSUFFICIENT_FUNDS', handle: 'lowbal@diorademo', outcome: 'Simulated Low Balance' },
 ];
 
+const generateIdempotencyKey = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `chk-${crypto.randomUUID()}`;
+  }
+  return `chk-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+};
+
 export default function DemoPaymentGatewayPage() {
   useDocumentTitle('DEMO Payment Gateway');
   const location = useLocation();
@@ -64,6 +71,34 @@ export default function DemoPaymentGatewayPage() {
 
   const [processing, setProcessing] = useState(false);
   const [result, setResult] = useState(null); // { status: 'failed'|'cancelled', payment, message }
+  const [demoDisabled, setDemoDisabled] = useState(false);
+  const attemptKeyRef = useRef({ signature: '', key: '' });
+
+  useEffect(() => {
+    api
+      .get('/payments/config')
+      .then(({ data }) => {
+        if (data?.paymentConfig?.demoEnabled === false) {
+          setDemoDisabled(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  if (demoDisabled) {
+    return (
+      <div className="diora-container py-20 text-center max-w-md">
+        <h1 className="font-serif text-3xl text-ink mb-3">Demo Payments Disabled</h1>
+        <p className="text-sm text-muted mb-6">
+          Simulated demo payments are disabled in production environments. Please complete your
+          order through DIORA&apos;s verified Razorpay checkout.
+        </p>
+        <Link to="/checkout" className="btn-primary">
+          Proceed to Secure Checkout
+        </Link>
+      </div>
+    );
+  }
 
   if (!checkoutState?.addressId) {
     return (
@@ -83,9 +118,16 @@ export default function DemoPaymentGatewayPage() {
   const payableAmount = checkoutState.summary?.totalAmount || cart.totalAmount;
 
   const executeSimulation = async (overrideScenario) => {
+    if (processing) return;
     const activeScenario = overrideScenario || (method === 'COD' ? 'SUCCESS' : scenario);
     const demoRef =
       method === 'UPI' ? demoUpiHandle : method === 'CARD' ? demoCardPreset.ref : 'COD';
+
+    const signature = `${checkoutState.addressId}:${method}:${activeScenario}:${checkoutState.couponCode || ''}`;
+    if (attemptKeyRef.current.signature !== signature || !attemptKeyRef.current.key) {
+      attemptKeyRef.current = { signature, key: generateIdempotencyKey() };
+    }
+    const idempotencyKey = attemptKeyRef.current.key;
 
     setProcessing(true);
     setResult(null);
@@ -94,14 +136,22 @@ export default function DemoPaymentGatewayPage() {
     await new Promise((r) => setTimeout(r, 1100));
 
     try {
-      const { data } = await api.post('/payments/simulate', {
-        method,
-        demoScenario: activeScenario,
-        demoReference: demoRef,
-        addressId: checkoutState.addressId,
-        couponCode: checkoutState.couponCode || '',
-        notes: checkoutState.notes || '',
-      });
+      const { data } = await api.post(
+        '/payments/simulate',
+        {
+          method,
+          demoScenario: activeScenario,
+          demoReference: demoRef,
+          addressId: checkoutState.addressId,
+          couponCode: checkoutState.couponCode || '',
+          notes: checkoutState.notes || '',
+        },
+        {
+          headers: {
+            'Idempotency-Key': idempotencyKey,
+          },
+        }
+      );
 
       if (data.success && data.order) {
         clearCartLocal();
@@ -112,6 +162,8 @@ export default function DemoPaymentGatewayPage() {
           state: { order: data.order, payment: data.payment },
         });
       } else {
+        // Rotate key after a completed simulated failure so an intentional user retry creates a fresh attempt
+        attemptKeyRef.current = { signature: '', key: '' };
         setResult({
           status: data.paymentStatus || 'failed',
           message: data.message,

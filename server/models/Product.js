@@ -86,6 +86,11 @@ const productSchema = new mongoose.Schema(
       min: [0, 'Stock cannot be negative'],
       default: 10,
     },
+    reservedStock: {
+      type: Number,
+      default: 0,
+      min: [0, 'Reserved stock cannot be negative'],
+    },
     availability: {
       type: String,
       enum: ['in_stock', 'low_stock', 'out_of_stock', 'made_to_order'],
@@ -183,14 +188,20 @@ productSchema.virtual('discountPercentage').get(function () {
   return Math.round(((this.price - this.discountPrice) / this.price) * 100);
 });
 
+productSchema.virtual('availableStock').get(function () {
+  if (this.availability === 'made_to_order') return Number.MAX_SAFE_INTEGER;
+  return Math.max(0, Number(this.stock || 0) - Number(this.reservedStock || 0));
+});
+
 productSchema.pre('validate', function (next) {
   if (this.name && (!this.slug || this.isModified('name'))) {
     this.slug = `${slugify(this.name)}-${slugify(this.sku || '')}`.replace(/-+$/, '');
   }
   if (this.availability !== 'made_to_order') {
-    if (this.stock <= 0) {
+    const available = Math.max(0, Number(this.stock || 0) - Number(this.reservedStock || 0));
+    if (available <= 0) {
       this.availability = 'out_of_stock';
-    } else if (this.stock <= 5) {
+    } else if (available <= 5) {
       this.availability = 'low_stock';
     } else {
       this.availability = 'in_stock';

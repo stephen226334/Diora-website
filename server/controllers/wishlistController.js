@@ -2,6 +2,7 @@ import Wishlist from '../models/Wishlist.js';
 import Product from '../models/Product.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
+import { assertValidObjectId } from '../utils/validation.js';
 
 export const getWishlist = asyncHandler(async (req, res) => {
   let wishlist = await Wishlist.findOne({ user: req.user._id }).populate({
@@ -22,6 +23,7 @@ export const getWishlist = asyncHandler(async (req, res) => {
 
 export const toggleWishlist = asyncHandler(async (req, res) => {
   const { productId } = req.params;
+  assertValidObjectId(productId, 'product ID');
   const product = await Product.findOne({ _id: productId, isActive: true });
   if (!product) {
     throw new AppError('Product not found.', 404);
@@ -56,6 +58,7 @@ export const toggleWishlist = asyncHandler(async (req, res) => {
 
 export const removeFromWishlist = asyncHandler(async (req, res) => {
   const { productId } = req.params;
+  assertValidObjectId(productId, 'product ID');
   const wishlist = await Wishlist.findOne({ user: req.user._id });
   if (wishlist) {
     wishlist.products = wishlist.products.filter((id) => id.toString() !== productId);

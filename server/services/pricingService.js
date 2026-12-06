@@ -1,7 +1,10 @@
+import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import Coupon from '../models/Coupon.js';
 import StoreSettings from '../models/StoreSettings.js';
 import AppError from '../utils/AppError.js';
+import { parseStrictPositiveInt } from '../utils/validation.js';
+import { getAvailableStock } from './inventoryService.js';
 
 export const getStoreSettingsDoc = async () => {
   let settings = await StoreSettings.findOne({ key: 'default' });
@@ -19,8 +22,18 @@ export const calculateAuthoritativeOrderTotals = async ({ rawItems, couponCode =
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     throw new AppError('Your shopping bag is empty.', 400);
   }
+  if (rawItems.length > 50) {
+    throw new AppError('A single order cannot exceed 50 distinct line items.', 400);
+  }
 
-  const productIds = rawItems.map((item) => item.product?._id || item.product || item.productId);
+  const productIds = rawItems.map((item) => {
+    const rawId = item?.product?._id || item?.product || item?.productId;
+    const strId = rawId ? String(rawId) : '';
+    if (!mongoose.Types.ObjectId.isValid(strId)) {
+      throw new AppError('Invalid product identifier in order items.', 400);
+    }
+    return strId;
+  });
   const products = await Product.find({ _id: { $in: productIds }, isActive: true }).populate('category', 'name slug');
   const productMap = new Map(products.map((p) => [p._id.toString(), p]));
 
@@ -34,13 +47,18 @@ export const calculateAuthoritativeOrderTotals = async ({ rawItems, couponCode =
       throw new AppError('One or more items in your bag are no longer available.', 400);
     }
 
-    const quantity = Math.max(1, Math.min(20, parseInt(raw.quantity, 10) || 1));
+    const quantity = parseStrictPositiveInt(raw.quantity ?? 1, {
+      min: 1,
+      max: 20,
+      label: 'Item quantity',
+    });
 
     if (validateStock && product.availability !== 'made_to_order') {
-      if (product.stock < quantity) {
+      const available = getAvailableStock(product);
+      if (available < quantity) {
         throw new AppError(
-          `Insufficient stock for "${product.name}". Only ${product.stock} remaining.`,
-          400
+          `Insufficient available stock for "${product.name}". Only ${available} remaining.`,
+          409
         );
       }
     }

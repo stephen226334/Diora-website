@@ -62,10 +62,10 @@ export default function OrderConfirmationPage() {
           </div>
           <div>
             <p className="text-[10px] uppercase tracking-editorial text-muted">
-              Demo Transaction ID
+              {order.payment?.isDemo ? 'Demo Transaction ID' : 'Payment Reference'}
             </p>
             <p className="font-mono text-sm font-semibold text-ink mt-1">
-              {order.payment?.transactionId || 'COD-CONFIRMED'}
+              {order.payment?.gatewayPaymentId || order.payment?.transactionId || 'COD-CONFIRMED'}
             </p>
           </div>
           <div>
@@ -115,7 +115,10 @@ export default function OrderConfirmationPage() {
             </div>
             <div className="flex justify-between">
               <span className="text-muted">Payment Method</span>
-              <span>{order.paymentMethod} (Demo)</span>
+              <span>
+                {order.paymentMethod}
+                {order.payment?.isDemo ? ' (Demo)' : order.paymentProvider === 'razorpay' ? ' (Razorpay)' : ''}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted">Subtotal</span>

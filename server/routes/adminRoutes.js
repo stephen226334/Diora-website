@@ -23,14 +23,23 @@ import {
 } from '../controllers/adminController.js';
 import { addCustomerMessage } from '../controllers/customOrderController.js';
 import { deleteReview } from '../controllers/reviewController.js';
-import { getOrderById } from '../controllers/paymentAndOrderController.js';
+import {
+  getOrderById,
+  initiateAdminRefundHandler,
+  reconcileAdminPaymentHandler,
+  releaseExpiredReservationsHandler,
+} from '../controllers/paymentAndOrderController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
-import { uploadProductImages } from '../middleware/uploadMiddleware.js';
+import {
+  uploadProductImages,
+  validateUploadedImagesMiddleware,
+} from '../middleware/uploadMiddleware.js';
+import { adminLimiter, uploadLimiter } from '../middleware/rateLimitMiddleware.js';
 
 const router = express.Router();
 
-// All admin routes strictly enforce authentication + admin RBAC
-router.use(protect, authorize('admin'));
+// All admin routes strictly enforce authentication + admin RBAC + rate limiting
+router.use(adminLimiter, protect, authorize('admin'));
 
 router.get('/dashboard', getDashboardStats);
 router.get('/analytics', getAnalytics);
@@ -49,6 +58,9 @@ router.patch('/custom-orders/:id', updateAdminCustomOrder);
 router.post('/custom-orders/:id/messages', addCustomerMessage);
 
 router.get('/payments', getAdminPayments);
+router.post('/payments/reservations/release-expired', releaseExpiredReservationsHandler);
+router.post('/payments/:id/refund', initiateAdminRefundHandler);
+router.post('/payments/:id/reconcile', reconcileAdminPaymentHandler);
 
 router.get('/reviews', getAdminReviews);
 router.patch('/reviews/:id', toggleReviewApproval);
@@ -62,6 +74,12 @@ router.delete('/coupons/:id', deleteCoupon);
 router.get('/settings', getAdminSettings);
 router.put('/settings', updateAdminSettings);
 
-router.post('/upload', uploadProductImages.single('image'), uploadAdminImage);
+router.post(
+  '/upload',
+  uploadLimiter,
+  uploadProductImages.single('image'),
+  validateUploadedImagesMiddleware,
+  uploadAdminImage
+);
 
 export default router;

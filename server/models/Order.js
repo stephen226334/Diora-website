@@ -46,6 +46,41 @@ const statusHistorySchema = new mongoose.Schema(
   { _id: false }
 );
 
+const refundTrackingSchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: ['none', 'pending_verification', 'partially_refunded', 'verified_refunded', 'failed'],
+      default: 'none',
+    },
+    amount: { type: Number, default: 0, min: 0 },
+    reason: { type: String, default: '' },
+    reference: { type: String, default: '' },
+    verified: { type: Boolean, default: false },
+    requestedAt: { type: Date },
+    requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    verifiedAt: { type: Date },
+    verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  },
+  { _id: false }
+);
+
+const inventoryReservationSchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: ['none', 'reserved', 'converted', 'released', 'expired'],
+      default: 'none',
+    },
+    reservedAt: { type: Date, default: null },
+    expiresAt: { type: Date, default: null },
+    convertedAt: { type: Date, default: null },
+    releasedAt: { type: Date, default: null },
+    releaseReason: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
   {
     orderNumber: {
@@ -53,6 +88,12 @@ const orderSchema = new mongoose.Schema(
       unique: true,
       index: true,
       default: generateOrderNumber,
+    },
+    idempotencyKey: {
+      type: String,
+      trim: true,
+      maxlength: 128,
+      default: undefined,
     },
     user: {
       type: mongoose.Schema.Types.ObjectId,
@@ -79,12 +120,17 @@ const orderSchema = new mongoose.Schema(
     totalAmount: { type: Number, required: true, min: 0 },
     paymentMethod: {
       type: String,
-      enum: ['UPI', 'CARD', 'COD'],
+      enum: ['UPI', 'CARD', 'NETBANKING', 'WALLET', 'ONLINE', 'COD'],
       required: true,
+    },
+    paymentProvider: {
+      type: String,
+      enum: ['razorpay', 'demo', 'cod'],
+      default: 'demo',
     },
     paymentStatus: {
       type: String,
-      enum: ['pending', 'paid', 'failed', 'refunded'],
+      enum: ['pending', 'paid', 'failed', 'cancelled', 'refund_pending', 'partially_refunded', 'refunded'],
       default: 'pending',
       index: true,
     },
@@ -108,12 +154,33 @@ const orderSchema = new mongoose.Schema(
     notes: { type: String, default: '', maxlength: 500 },
     cancelledAt: { type: Date },
     cancelReason: { type: String, default: '' },
+    inventoryDeducted: { type: Boolean, default: true },
+    inventoryRestored: { type: Boolean, default: false },
+    inventoryReservation: {
+      type: inventoryReservationSchema,
+      default: () => ({ status: 'none' }),
+    },
+    needsManualReview: { type: Boolean, default: false },
+    manualReviewReason: { type: String, default: '' },
+    refund: {
+      type: refundTrackingSchema,
+      default: () => ({ status: 'none', amount: 0, verified: false }),
+    },
   },
   { timestamps: true }
 );
 
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ 'inventoryReservation.status': 1, 'inventoryReservation.expiresAt': 1 });
+// Storage-level safeguard preventing duplicate orders for the same (user, idempotencyKey)
+orderSchema.index(
+  { user: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: 'string', $gt: '' } },
+  }
+);
 
 const Order = mongoose.model('Order', orderSchema);
 export default Order;

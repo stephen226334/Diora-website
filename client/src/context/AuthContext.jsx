@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api from '../services/api';
+import api, { setInMemoryCsrfToken } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -8,20 +8,18 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   const loadUser = useCallback(async () => {
-    const token = localStorage.getItem('diora_token');
-    if (!token) {
-      setUser(null);
-      setLoading(false);
-      return;
+    // Purge any legacy token previously stored in localStorage (session now uses HttpOnly cookie)
+    try {
+      localStorage.removeItem('diora_token');
+    } catch {
+      // Ignore storage access restrictions
     }
+
     try {
       const { data } = await api.get('/auth/me');
-      setUser(data.user);
-    } catch (err) {
-      if (err?.response?.status === 401 || err?.response?.status === 403) {
-        localStorage.removeItem('diora_token');
-        setUser(null);
-      }
+      setUser(data.user || null);
+    } catch {
+      setUser(null);
     } finally {
       setLoading(false);
     }
@@ -33,14 +31,14 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });
-    if (data.token) localStorage.setItem('diora_token', data.token);
+    if (data.csrfToken) setInMemoryCsrfToken(data.csrfToken);
     setUser(data.user);
     return data;
   };
 
   const register = async (payload) => {
     const { data } = await api.post('/auth/register', payload);
-    if (data.token) localStorage.setItem('diora_token', data.token);
+    if (data.csrfToken) setInMemoryCsrfToken(data.csrfToken);
     setUser(data.user);
     return data;
   };
@@ -51,7 +49,12 @@ export function AuthProvider({ children }) {
     } catch {
       // Ignore network errors on logout
     }
-    localStorage.removeItem('diora_token');
+    setInMemoryCsrfToken('');
+    try {
+      localStorage.removeItem('diora_token');
+    } catch {
+      // Ignore storage access restrictions
+    }
     setUser(null);
   };
 

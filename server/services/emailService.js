@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { formatINR } from '../utils/helpers.js';
+import { escapeHtml } from '../utils/validation.js';
 
 let transporter = null;
 
@@ -26,13 +27,13 @@ const wrapLuxuryTemplate = (title, bodyHtml) => `
           Handcrafted Jewellery Atelier
         </div>
       </div>
-      <h2 style="font-weight:400;font-size:22px;margin:0 0 16px;color:#29251F;">${title}</h2>
+      <h2 style="font-weight:400;font-size:22px;margin:0 0 16px;color:#29251F;">${escapeHtml(title)}</h2>
       <div style="font-family:sans-serif;font-size:14px;line-height:1.7;color:#4a443c;">
         ${bodyHtml}
       </div>
       <div style="margin-top:32px;padding-top:20px;border-top:1px solid #EAE0D2;font-family:sans-serif;font-size:12px;color:#898174;text-align:center;">
         DIORA Atelier &bull; Handcrafted in Small Batches, India<br/>
-        Need assistance? Reply to ${process.env.EMAIL_FROM || 'atelier@diora.luxury'}
+        Need assistance? Reply to ${escapeHtml(process.env.EMAIL_FROM || 'atelier@diora.luxury')}
       </div>
     </div>
   </div>
@@ -44,7 +45,7 @@ export const sendEmail = async ({ to, subject, title, html }) => {
 
   if (!mailer) {
     if (process.env.NODE_ENV !== 'test') {
-      console.log(`[DIORA Email Preview] To: ${to} | Subject: ${subject}`);
+      console.log(`[DIORA Email Preview] Subject: ${subject}`);
     }
     return { simulated: true };
   }
@@ -67,7 +68,7 @@ export const sendOrderConfirmationEmail = async (user, order, payment) => {
   const itemRows = order.items
     .map(
       (i) =>
-        `<tr><td style="padding:8px 0;border-bottom:1px solid #EAE0D2;">${i.name} &times; ${i.quantity}</td><td style="padding:8px 0;border-bottom:1px solid #EAE0D2;text-align:right;">${formatINR(i.lineTotal)}</td></tr>`
+        `<tr><td style="padding:8px 0;border-bottom:1px solid #EAE0D2;">${escapeHtml(i.name)} &times; ${Number(i.quantity)}</td><td style="padding:8px 0;border-bottom:1px solid #EAE0D2;text-align:right;">${escapeHtml(formatINR(i.lineTotal))}</td></tr>`
     )
     .join('');
 
@@ -76,11 +77,11 @@ export const sendOrderConfirmationEmail = async (user, order, payment) => {
     subject: `Order Confirmed – ${order.orderNumber} | DIORA`,
     title: 'Thank You for Your DIORA Order',
     html: `
-      <p>Dear ${user.name},</p>
-      <p>Your handcrafted order <strong>${order.orderNumber}</strong> has been confirmed and received by our atelier.</p>
-      <p><strong>Payment Reference:</strong> ${payment?.transactionId || 'Pending'} (${order.paymentMethod})</p>
+      <p>Dear ${escapeHtml(user.name)},</p>
+      <p>Your handcrafted order <strong>${escapeHtml(order.orderNumber)}</strong> has been confirmed and received by our atelier.</p>
+      <p><strong>Payment Reference:</strong> ${escapeHtml(payment?.transactionId || 'Pending')} (${escapeHtml(order.paymentMethod)})</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;">${itemRows}</table>
-      <p style="font-size:16px;"><strong>Total: ${formatINR(order.totalAmount)}</strong></p>
+      <p style="font-size:16px;"><strong>Total: ${escapeHtml(formatINR(order.totalAmount))}</strong></p>
       <p>We will notify you as soon as your pieces are quality-checked, wrapped in velvet, and dispatched.</p>
     `,
   });
@@ -92,9 +93,9 @@ export const sendPasswordResetEmail = async (user, resetUrl) =>
     subject: 'Reset Your DIORA Password',
     title: 'Password Reset Request',
     html: `
-      <p>Dear ${user.name},</p>
+      <p>Dear ${escapeHtml(user.name)},</p>
       <p>We received a request to reset your DIORA account password. Click the button below within the next 30 minutes:</p>
-      <p style="margin:24px 0;"><a href="${resetUrl}" style="background:#29251F;color:#FFFDF9;padding:12px 24px;text-decoration:none;letter-spacing:0.12em;font-size:12px;text-transform:uppercase;">Reset Password</a></p>
+      <p style="margin:24px 0;"><a href="${escapeHtml(resetUrl)}" style="background:#29251F;color:#FFFDF9;padding:12px 24px;text-decoration:none;letter-spacing:0.12em;font-size:12px;text-transform:uppercase;">Reset Password</a></p>
       <p>If you did not request this, you can safely ignore this email.</p>
     `,
   });
@@ -105,11 +106,11 @@ export const sendCustomOrderUpdateEmail = async (customOrder) =>
     subject: `Bespoke Request ${customOrder.requestNumber} – ${customOrder.status} | DIORA`,
     title: `Bespoke Update: ${customOrder.status}`,
     html: `
-      <p>Dear ${customOrder.customerName},</p>
-      <p>Your bespoke design request <strong>${customOrder.requestNumber}</strong> (${customOrder.category}) is now <strong>${customOrder.status}</strong>.</p>
+      <p>Dear ${escapeHtml(customOrder.customerName)},</p>
+      <p>Your bespoke design request <strong>${escapeHtml(customOrder.requestNumber)}</strong> (${escapeHtml(customOrder.category)}) is now <strong>${escapeHtml(customOrder.status)}</strong>.</p>
       ${
         customOrder.quotation?.amount
-          ? `<p><strong>Atelier Quotation:</strong> ${formatINR(customOrder.quotation.amount)} (Est. ${customOrder.quotation.estimatedDays || 10} days)</p>`
+          ? `<p><strong>Atelier Quotation:</strong> ${escapeHtml(formatINR(customOrder.quotation.amount))} (Est. ${Number(customOrder.quotation.estimatedDays || 10)} days)</p>`
           : ''
       }
       <p>Sign in to your DIORA Account Dashboard to inspect design notes, approve quotations, or message our designer directly.</p>

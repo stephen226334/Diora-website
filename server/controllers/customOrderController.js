@@ -2,63 +2,94 @@ import mongoose from 'mongoose';
 import CustomOrder from '../models/CustomOrder.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
-import { persistUploadedFile } from '../middleware/uploadMiddleware.js';
+import { persistUploadedFile, cleanupUploadedFiles } from '../middleware/uploadMiddleware.js';
 import { sendCustomOrderUpdateEmail } from '../services/emailService.js';
+import {
+  assertAllowedBodyFields,
+  assertRequiredPhone,
+  assertValidObjectId,
+  normalizeAndValidateEmail,
+} from '../utils/validation.js';
+
+const CUSTOM_ORDER_CREATE_FIELDS = [
+  'customerName',
+  'email',
+  'phone',
+  'category',
+  'designDescription',
+  'preferredColor',
+  'preferredMaterial',
+  'budgetRange',
+  'requiredDeliveryDate',
+];
 
 export const createCustomOrder = asyncHandler(async (req, res) => {
-  const {
-    customerName,
-    email,
-    phone,
-    category,
-    designDescription,
-    preferredColor,
-    preferredMaterial,
-    budgetRange,
-    requiredDeliveryDate,
-  } = req.body;
+  try {
+    assertAllowedBodyFields(req.body, CUSTOM_ORDER_CREATE_FIELDS);
+    const {
+      customerName,
+      email,
+      phone,
+      category,
+      designDescription,
+      preferredColor,
+      preferredMaterial,
+      budgetRange,
+      requiredDeliveryDate,
+    } = req.body;
 
-  if (!customerName || !email || !phone || !category || !designDescription || !budgetRange) {
-    throw new AppError('Please complete all required custom design fields.', 400);
-  }
-
-  const referenceImages = [];
-  if (req.files && req.files.length > 0) {
-    for (const file of req.files) {
-      const saved = await persistUploadedFile(file, 'custom-orders');
-      if (saved) referenceImages.push(saved);
+    if (!customerName || !email || !phone || !category || !designDescription || !budgetRange) {
+      throw new AppError('Please complete all required custom design fields.', 400);
     }
+
+    const normalizedEmail = normalizeAndValidateEmail(email);
+    const cleanPhone = assertRequiredPhone(phone);
+    const cleanDescription = String(designDescription).trim();
+    if (cleanDescription.length < 10 || cleanDescription.length > 2500) {
+      throw new AppError('Design description must be between 10 and 2500 characters.', 400);
+    }
+
+    const referenceImages = [];
+    if (req.files && req.files.length > 0) {
+      for (const file of req.files) {
+        const saved = await persistUploadedFile(file, 'custom-orders');
+        if (saved) referenceImages.push(saved);
+      }
+    }
+
+    const customOrder = await CustomOrder.create({
+      user: req.user?._id || undefined,
+      customerName: String(customerName).trim().slice(0, 100),
+      email: normalizedEmail,
+      phone: cleanPhone,
+      category,
+      designDescription: cleanDescription,
+      preferredColor: preferredColor || 'Champagne Gold',
+      preferredMaterial: preferredMaterial || '22K Gold-Plated Brass',
+      budgetRange: String(budgetRange).trim().slice(0, 80),
+      requiredDeliveryDate: requiredDeliveryDate ? new Date(requiredDeliveryDate) : undefined,
+      referenceImages,
+      status: 'Submitted',
+      statusHistory: [
+        {
+          status: 'Submitted',
+          note: 'Bespoke design request submitted by customer.',
+          updatedAt: new Date(),
+        },
+      ],
+    });
+
+    sendCustomOrderUpdateEmail(customOrder).catch(() => {});
+
+    res.status(201).json({
+      success: true,
+      message: `Your bespoke request ${customOrder.requestNumber} has been received by our atelier.`,
+      customOrder,
+    });
+  } catch (err) {
+    await cleanupUploadedFiles(req.files);
+    throw err;
   }
-
-  const customOrder = await CustomOrder.create({
-    user: req.user?._id || undefined,
-    customerName: String(customerName).trim(),
-    email: String(email).toLowerCase().trim(),
-    phone: String(phone).trim(),
-    category,
-    designDescription: String(designDescription).trim(),
-    preferredColor: preferredColor || 'Champagne Gold',
-    preferredMaterial: preferredMaterial || '22K Gold-Plated Brass',
-    budgetRange,
-    requiredDeliveryDate: requiredDeliveryDate ? new Date(requiredDeliveryDate) : undefined,
-    referenceImages,
-    status: 'Submitted',
-    statusHistory: [
-      {
-        status: 'Submitted',
-        note: 'Bespoke design request submitted by customer.',
-        updatedAt: new Date(),
-      },
-    ],
-  });
-
-  sendCustomOrderUpdateEmail(customOrder).catch(() => {});
-
-  res.status(201).json({
-    success: true,
-    message: `Your bespoke request ${customOrder.requestNumber} has been received by our atelier.`,
-    customOrder,
-  });
 });
 
 export const getMyCustomOrders = asyncHandler(async (req, res) => {
@@ -96,6 +127,8 @@ export const getCustomOrderById = asyncHandler(async (req, res) => {
 });
 
 export const addCustomerMessage = asyncHandler(async (req, res) => {
+  assertValidObjectId(req.params.id, 'custom request ID');
+  assertAllowedBodyFields(req.body, ['text']);
   const { text } = req.body;
   if (!text || !String(text).trim()) {
     throw new AppError('Message text cannot be empty.', 400);
@@ -129,10 +162,8 @@ export const addCustomerMessage = asyncHandler(async (req, res) => {
 });
 
 export const respondToQuotation = asyncHandler(async (req, res) => {
-  const { decision, note = '' } = req.body;
-  if (!['approved', 'declined'].includes(decision)) {
-    throw new AppError('Decision must be either "approved" or "declined".', 400);
-  }
+  assertValidObjectId(req.params.id, 'custom request ID');
+  assertAllowedBodyFields(req.body, ['decision', 'note']);
 
   const request = await CustomOrder.findById(req.params.id);
   if (!request) throw new AppError('Custom design request not found.', 404);
@@ -143,6 +174,11 @@ export const respondToQuotation = asyncHandler(async (req, res) => {
 
   if (!isOwner) {
     throw new AppError('Not authorized to respond to this quotation.', 403);
+  }
+
+  const { decision, note = '' } = req.body;
+  if (!['approved', 'declined'].includes(decision)) {
+    throw new AppError('Decision must be either "approved" or "declined".', 400);
   }
 
   request.customerDecision = decision;

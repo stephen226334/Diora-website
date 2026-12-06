@@ -8,6 +8,14 @@ import useDebounce from '../../hooks/useDebounce';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 
 const ORDER_STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'];
+const ALLOWED_NEXT_STATUSES = {
+  pending: ['confirmed', 'processing', 'cancelled'],
+  confirmed: ['processing', 'shipped', 'cancelled'],
+  processing: ['shipped', 'cancelled'],
+  shipped: ['delivered'],
+  delivered: [],
+  cancelled: [],
+};
 
 export default function AdminOrdersPage() {
   useDocumentTitle('Admin Orders');
@@ -195,6 +203,10 @@ export default function AdminOrdersPage() {
                   Payment Details
                 </p>
                 <p>Method: <strong>{selectedOrder.paymentMethod}</strong></p>
+                <p className="flex items-center gap-2">
+                  <span>Payment Status:</span>
+                  <StatusBadge status={selectedOrder.paymentStatus} />
+                </p>
                 <p>
                   Transaction ID:{' '}
                   <span className="font-mono">{selectedOrder.payment?.transactionId || 'N/A'}</span>
@@ -238,7 +250,10 @@ export default function AdminOrdersPage() {
                     value={updateForm.orderStatus}
                     onChange={(e) => setUpdateForm({ ...updateForm, orderStatus: e.target.value })}
                   >
-                    {ORDER_STATUSES.map((s) => (
+                    {[
+                      selectedOrder.orderStatus,
+                      ...(ALLOWED_NEXT_STATUSES[selectedOrder.orderStatus] || []),
+                    ].map((s) => (
                       <option key={s} value={s}>{s.toUpperCase()}</option>
                     ))}
                   </select>

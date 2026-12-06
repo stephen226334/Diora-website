@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import api from '../../services/api';
+import api, { setInMemoryCsrfToken } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../utils/formatters';
@@ -30,7 +30,7 @@ export default function ResetPasswordPage() {
     try {
       setLoading(true);
       const { data } = await api.post('/auth/reset-password', { token, password });
-      if (data.token) localStorage.setItem('diora_token', data.token);
+      if (data.csrfToken) setInMemoryCsrfToken(data.csrfToken);
       await refreshUser();
       toast.success(data.message);
       navigate('/account', { replace: true });

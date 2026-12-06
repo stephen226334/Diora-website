@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { MapPin, Plus, CreditCard, Smartphone, Banknote, ShieldCheck, ArrowRight, Check } from 'lucide-react';
+import { MapPin, Plus, CreditCard, Smartphone, Banknote, ShieldCheck, ArrowRight, Check, Loader2 } from 'lucide-react';
 import api from '../../services/api';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
@@ -12,7 +12,7 @@ import useDocumentTitle from '../../hooks/useDocumentTitle';
 export default function CheckoutPage() {
   useDocumentTitle('Checkout');
   const navigate = useNavigate();
-  const { cart } = useCart();
+  const { cart, clearCartLocal, refreshCart } = useCart();
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -22,6 +22,9 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [notes, setNotes] = useState('');
   const [savingAddress, setSavingAddress] = useState(false);
+  const [submittingCheckout, setSubmittingCheckout] = useState(false);
+  const [paymentConfig, setPaymentConfig] = useState(null);
+  const checkoutKeyRef = useRef({ signature: '', key: '' });
 
   const [newAddress, setNewAddress] = useState({
     label: 'Home',
@@ -38,8 +41,12 @@ export default function CheckoutPage() {
   useEffect(() => {
     (async () => {
       try {
-        const { data } = await api.get('/addresses');
-        const list = data.addresses || [];
+        const [addrRes, cfgRes] = await Promise.all([
+          api.get('/addresses'),
+          api.get('/payments/config').catch(() => ({ data: { paymentConfig: null } })),
+        ]);
+        setPaymentConfig(cfgRes.data?.paymentConfig || null);
+        const list = addrRes.data.addresses || [];
         setAddresses(list);
         if (list.length > 0) {
           const def = list.find((a) => a.isDefault) || list[0];
@@ -79,30 +86,78 @@ export default function CheckoutPage() {
     }
   };
 
-  const handleContinueToPayment = () => {
+  const generateKey = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `ord-${crypto.randomUUID()}`;
+    }
+    return `ord-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  };
+
+  const handleContinueToPayment = async () => {
+    if (submittingCheckout) return;
     const selectedAddress = addresses.find((a) => a._id === selectedAddressId);
     if (!selectedAddress) {
       toast.error('Please select or add a delivery address to continue.');
       return;
     }
 
-    navigate('/payment/demo', {
-      state: {
-        addressId: selectedAddress._id,
-        shippingAddress: selectedAddress,
-        paymentMethod,
-        notes,
-        couponCode: cart.couponCode,
-        summary: {
-          subtotal: cart.subtotal,
-          discount: cart.discount,
-          shippingFee: cart.shippingFee,
-          tax: cart.tax,
-          totalAmount: cart.totalAmount,
-          itemCount: cart.itemCount,
+    const useRealGateway = paymentMethod === 'COD' || Boolean(paymentConfig?.gatewayReady) || !paymentConfig?.demoEnabled;
+
+    if (!useRealGateway) {
+      navigate('/payment/demo', {
+        state: {
+          addressId: selectedAddress._id,
+          shippingAddress: selectedAddress,
+          paymentMethod,
+          notes,
+          couponCode: cart.couponCode,
+          summary: {
+            subtotal: cart.subtotal,
+            discount: cart.discount,
+            shippingFee: cart.shippingFee,
+            tax: cart.tax,
+            totalAmount: cart.totalAmount,
+            itemCount: cart.itemCount,
+          },
         },
-      },
-    });
+      });
+      return;
+    }
+
+    try {
+      setSubmittingCheckout(true);
+      const sig = `${selectedAddress._id}:${paymentMethod}:${cart.couponCode || ''}:${cart.totalAmount}`;
+      if (checkoutKeyRef.current.signature !== sig || !checkoutKeyRef.current.key) {
+        checkoutKeyRef.current = { signature: sig, key: generateKey() };
+      }
+
+      const { data } = await api.post(
+        '/orders/checkout',
+        {
+          addressId: selectedAddress._id,
+          paymentMethod,
+          couponCode: cart.couponCode || '',
+          notes,
+        },
+        { headers: { 'Idempotency-Key': checkoutKeyRef.current.key } }
+      );
+
+      if (paymentMethod === 'COD' && data.order) {
+        clearCartLocal();
+        await refreshCart();
+        toast.success(data.message || 'Order confirmed with Cash on Delivery.');
+        navigate(`/order-confirmation/${data.order._id}`, {
+          replace: true,
+          state: { order: data.order, payment: data.payment },
+        });
+      } else if (data.order?._id) {
+        navigate(`/payment/${data.order._id}`);
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Unable to initiate checkout.'));
+    } finally {
+      setSubmittingCheckout(false);
+    }
   };
 
   return (
@@ -270,7 +325,13 @@ export default function CheckoutPage() {
             <div className="border-b border-beige pb-4 flex items-center justify-between">
               <h2 className="font-serif text-2xl text-ink">2. Payment Method</h2>
               <span className="text-[10px] uppercase tracking-editorial bg-sand/35 text-ink px-2.5 py-1 border border-sand">
-                Demo Sandbox
+                {paymentConfig?.gatewayReady
+                  ? paymentConfig.mode === 'live'
+                    ? 'Razorpay Secure'
+                    : 'Razorpay Sandbox'
+                  : paymentConfig?.demoEnabled
+                    ? 'Local Dev Sandbox'
+                    : 'Razorpay Gateway'}
               </span>
             </div>
 
@@ -278,19 +339,19 @@ export default function CheckoutPage() {
               {[
                 {
                   id: 'UPI',
-                  title: 'Simulated UPI Payment',
-                  desc: 'Test instant UPI approval, decline, or cancellation in DIORA Demo Gateway.',
+                  title: 'UPI (GPay, PhonePe, Paytm, BHIM)',
+                  desc: 'Instant server-verified UPI payment via Razorpay Secure Checkout.',
                   icon: Smartphone,
                 },
                 {
                   id: 'CARD',
-                  title: 'Simulated Debit / Credit Card',
-                  desc: 'Uses predefined demo test card scenarios — never enter real banking details.',
+                  title: 'Credit / Debit Card & Netbanking',
+                  desc: 'Visa, Mastercard, RuPay & Indian bank netbanking powered by Razorpay.',
                   icon: CreditCard,
                 },
                 {
                   id: 'COD',
-                  title: 'Cash on Delivery (Demo)',
+                  title: 'Cash on Delivery',
                   desc: 'Confirm your order now and settle upon insured doorstep delivery.',
                   icon: Banknote,
                 },
@@ -386,15 +447,30 @@ export default function CheckoutPage() {
 
             <button
               type="button"
+              disabled={submittingCheckout}
               onClick={handleContinueToPayment}
               className="btn-primary w-full py-4"
             >
-              Continue to Demo Payment Gateway <ArrowRight className="w-4 h-4" />
+              {submittingCheckout ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Preparing Secure Order...
+                </>
+              ) : paymentMethod === 'COD' ? (
+                <>
+                  Place Cash on Delivery Order <ArrowRight className="w-4 h-4" />
+                </>
+              ) : (
+                <>
+                  Proceed to Secure Payment <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
 
             <p className="text-[11px] text-muted flex items-center justify-center gap-1.5 text-center">
               <ShieldCheck className="w-4 h-4 text-gold shrink-0" />
-              Simulated Sandbox Checkout &bull; No real payment is charged.
+              {paymentConfig?.gatewayReady
+                ? 'Razorpay Encrypted Checkout • Server-Verified Totals & Signatures'
+                : 'Authoritative Server Pricing • Encrypted Checkout Protection'}
             </p>
           </div>
         </div>

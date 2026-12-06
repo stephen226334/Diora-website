@@ -1,0 +1,23 @@
+# Secrets & local environment files (production VITE_API_URL is passed via build ARG)
+.env
+.env.*
+!.env.example
+
+# Dependencies & local build artifacts
+node_modules
+dist
+npm-debug.log*
+coverage
+
+# Logs & repository metadata
+logs
+*.log
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+Dockerfile*
+README*.md
+vercel.json

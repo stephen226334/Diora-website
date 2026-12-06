@@ -10,14 +10,17 @@
     "seed": "node seeders/seedProduction.js",
     "seed:prod": "node seeders/seedProduction.js",
     "seed:demo": "node seeders/seedDatabase.js",
-    "seed:admin": "node seeders/seedAdmin.js"
+    "seed:admin": "node seeders/seedAdmin.js",
+    "test:stage2": "node --test tests/stage2-integrity.test.mjs",
+    "test:stage3": "node --test tests/stage3-security.test.mjs",
+    "test:stage4": "node --test tests/stage4-payment.test.mjs",
+    "test:stage4.1": "node --test tests/stage4.1-reservation.test.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.5.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
-    "diora-jewellery-platform": "file:..",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",

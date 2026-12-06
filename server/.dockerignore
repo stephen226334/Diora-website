@@ -1,0 +1,32 @@
+# Secrets & local environment files (NEVER allow into Docker image layers)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies (always installed cleanly inside container via npm ci)
+node_modules
+npm-debug.log*
+
+# Local uploads, logs & temporary artifacts
+uploads
+uploads/**
+logs
+*.log
+tmp
+coverage
+
+# Development & repository metadata
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+Dockerfile*
+docker-compose*.yml
+README*.md
+vercel.json
+*.test.js
+*.spec.js

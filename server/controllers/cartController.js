@@ -3,6 +3,12 @@ import Product from '../models/Product.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { calculateAuthoritativeOrderTotals, getStoreSettingsDoc } from '../services/pricingService.js';
+import { getAvailableStock } from '../services/inventoryService.js';
+import {
+  assertAllowedBodyFields,
+  assertValidObjectId,
+  parseStrictPositiveInt,
+} from '../utils/validation.js';
 
 const buildCartResponse = async (cartDoc) => {
   const settings = await getStoreSettingsDoc();
@@ -112,19 +118,19 @@ export const getCart = asyncHandler(async (req, res) => {
 });
 
 export const addToCart = asyncHandler(async (req, res) => {
+  assertAllowedBodyFields(req.body, ['productId', 'quantity', 'selectedColor', 'customNote']);
   const { productId, quantity = 1, selectedColor = '', customNote = '' } = req.body;
-  if (!productId) {
-    throw new AppError('Product ID is required.', 400);
-  }
+  assertValidObjectId(productId, 'product ID');
 
   const product = await Product.findOne({ _id: productId, isActive: true });
   if (!product) {
     throw new AppError('Product not found or unavailable.', 404);
   }
 
-  const qty = Math.max(1, Math.min(20, parseInt(quantity, 10) || 1));
-  if (product.availability !== 'made_to_order' && product.stock < qty) {
-    throw new AppError(`Only ${product.stock} unit(s) available in stock.`, 400);
+  const qty = parseStrictPositiveInt(quantity, { min: 1, max: 20, label: 'Quantity' });
+  const available = getAvailableStock(product);
+  if (product.availability !== 'made_to_order' && available < qty) {
+    throw new AppError(`Only ${available} unit(s) available in stock.`, 400);
   }
 
   const colorChoice = selectedColor || product.colors?.[0]?.name || '';
@@ -139,8 +145,8 @@ export const addToCart = asyncHandler(async (req, res) => {
 
   if (existingIndex > -1) {
     const newQty = Math.min(20, cart.items[existingIndex].quantity + qty);
-    if (product.availability !== 'made_to_order' && product.stock < newQty) {
-      throw new AppError(`Cannot add more — only ${product.stock} unit(s) in stock.`, 400);
+    if (product.availability !== 'made_to_order' && available < newQty) {
+      throw new AppError(`Cannot add more — only ${available} unit(s) available in stock.`, 400);
     }
     cart.items[existingIndex].quantity = newQty;
   } else {
@@ -164,12 +170,9 @@ export const addToCart = asyncHandler(async (req, res) => {
 
 export const updateCartItem = asyncHandler(async (req, res) => {
   const { itemId } = req.params;
-  const { quantity } = req.body;
-  const qty = parseInt(quantity, 10);
-
-  if (isNaN(qty) || qty < 1 || qty > 20) {
-    throw new AppError('Quantity must be between 1 and 20.', 400);
-  }
+  assertValidObjectId(itemId, 'cart item ID');
+  assertAllowedBodyFields(req.body, ['quantity']);
+  const qty = parseStrictPositiveInt(req.body.quantity, { min: 1, max: 20, label: 'Quantity' });
 
   const cart = await getOrCreateCart(req.user._id);
   const item = cart.items.id(itemId);
@@ -178,8 +181,8 @@ export const updateCartItem = asyncHandler(async (req, res) => {
   }
 
   const product = await Product.findById(item.product);
-  if (product && product.availability !== 'made_to_order' && product.stock < qty) {
-    throw new AppError(`Only ${product.stock} unit(s) available in stock.`, 400);
+  if (product && product.availability !== 'made_to_order' && getAvailableStock(product) < qty) {
+    throw new AppError(`Only ${getAvailableStock(product)} unit(s) available in stock.`, 400);
   }
 
   item.quantity = qty;
@@ -195,6 +198,7 @@ export const updateCartItem = asyncHandler(async (req, res) => {
 
 export const removeCartItem = asyncHandler(async (req, res) => {
   const { itemId } = req.params;
+  assertValidObjectId(itemId, 'cart item ID');
   const cart = await getOrCreateCart(req.user._id);
   cart.items = cart.items.filter((i) => i._id.toString() !== itemId);
   await cart.save();
@@ -222,9 +226,10 @@ export const clearCart = asyncHandler(async (req, res) => {
 });
 
 export const applyCoupon = asyncHandler(async (req, res) => {
+  assertAllowedBodyFields(req.body, ['code']);
   const { code } = req.body;
-  if (!code || !String(code).trim()) {
-    throw new AppError('Please enter a coupon code.', 400);
+  if (!code || typeof code !== 'string' || !/^[A-Za-z0-9_-]{2,40}$/.test(code.trim())) {
+    throw new AppError('Please enter a valid coupon code.', 400);
   }
 
   const cart = await getOrCreateCart(req.user._id);
@@ -264,17 +269,25 @@ export const removeCoupon = asyncHandler(async (req, res) => {
 });
 
 export const syncCart = asyncHandler(async (req, res) => {
+  assertAllowedBodyFields(req.body, ['items']);
   const { items = [] } = req.body;
+  if (!Array.isArray(items) || items.length > 50) {
+    throw new AppError('Cart sync items must be an array of at most 50 entries.', 400);
+  }
   const cart = await getOrCreateCart(req.user._id);
 
-  if (Array.isArray(items) && items.length > 0) {
+  if (items.length > 0) {
     for (const incoming of items) {
-      const pid = incoming.productId || incoming.product?._id || incoming.product;
-      if (!pid) continue;
+      const pid = incoming?.productId || incoming?.product?._id || incoming?.product;
+      if (!pid || !/^[a-f0-9]{24}$/i.test(String(pid))) continue;
       const product = await Product.findOne({ _id: pid, isActive: true });
       if (!product) continue;
 
-      const qty = Math.max(1, Math.min(20, parseInt(incoming.quantity, 10) || 1));
+      const parsedQty = Number(incoming.quantity ?? 1);
+      if (!Number.isInteger(parsedQty) || parsedQty < 1 || parsedQty > 20) {
+        throw new AppError('Cart item quantity must be an integer between 1 and 20.', 400);
+      }
+      const qty = parsedQty;
       const color = incoming.selectedColor || product.colors?.[0]?.name || '';
       const note = String(incoming.customNote || '').trim().slice(0, 300);
 
